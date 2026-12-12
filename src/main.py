@@ -109,19 +109,18 @@ if __name__ == "__main__":
     }
 
     config4 = {
-        "model_class": [MLP],
-        "hidden_layers": [
-            {"mlp_layers": [512]},
-        ],
-        "view_size": [7],
-        "num_batches": [50],
-        "batch_size": [4096 * 8],
-        "suffix": ["search1"],
-        "target_update_interval": [30],
-        "buffer_length": [500_000],
-        "float_goal_vector": [True],
-        "gamma": [0.95],
-        "step_limit": 3000,
+        "view_dims": 4,
+        "grid_size": (20, 20),
+        "step_limit": 4000,
+        "model_class": CNN,
+        "hidden_layers": {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
+        "view_size": 9,
+        "buffer_length": 500_000,
+        "num_robots": 60,
+        "target_update_interval": 10,
+        "suffix": "4dims",
+        "batch_size": 4096 * 4,
+        "num_batches": 30,
     }
 
     config5 = {
@@ -143,7 +142,7 @@ if __name__ == "__main__":
         "device": torch.device("cpu"),
     }
 
-    config = {k: v[0] if isinstance(v, list) else v for k, v in config5.items()}
+    config = {k: v[0] if isinstance(v, list) else v for k, v in config4.items()}
 
     model_config = ModelConfig(**(def_conf | config))
     model = model_config.load_model().to("cpu")

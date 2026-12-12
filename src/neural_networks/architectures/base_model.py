@@ -16,6 +16,10 @@ class BaseModel(nn.Module, ABC):
         self.output_size = model_config.get_output_size()
         self.view_input_size = model_config.get_view_input_size()
 
+    @abstractmethod
+    def forward(self, views_tensor, additional_input_tensor):
+        pass
+
     @property
     @abstractmethod
     def model_name(self):

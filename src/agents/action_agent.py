@@ -50,7 +50,7 @@ class ActionAgent:
             np.array([obs_dict[i]["view"] for i in network_indices], dtype=np.float32),
             device=device,
         )
-        goals_tensor = torch.as_tensor(
+        additional_input_tensor = torch.as_tensor(
             np.array(
                 [obs_dict[i]["additional_input"] for i in network_indices],
                 dtype=np.float32,
@@ -59,7 +59,7 @@ class ActionAgent:
         )
 
         with torch.inference_mode():
-            q_values = self.model(views_tensor, goals_tensor)
+            q_values = self.model(views_tensor, additional_input_tensor)
             network_actions = q_values.argmax(dim=1).cpu()
 
         for idx, action in zip(network_indices, network_actions, strict=True):

@@ -31,12 +31,12 @@ class MultiRobotGridEnv(gym.Env):
         step_limit: int,
         task_length: int,
         num_tasks: int,
+        view_dims: int,
         max_robots: int = 100,
         modulo_reward_x: tuple[int] = (),
         modulo_reward_y: tuple[int] = (),
         modulo_goal_distance_reward_cancel: int = 5,
         float_goal_vector: bool = False,
-        view_dims: int = 4,
         goal_vec_size: int = 2,
         n_actions: int = 5,
         x_position_float: bool = False,
@@ -580,7 +580,8 @@ class MultiRobotGridEnv(gym.Env):
         if -radius <= gdx <= radius and -radius <= gdy <= radius:
             # Likewise the agent's own goal belongs in channel 3, not channel 2.
             view[2, gdy + radius, gdx + radius] = 0
-            view[3, gdy + radius, gdx + radius] = 1
+            if self.view_dims >= 3:
+                view[3, gdy + radius, gdx + radius] = 1
 
         goal_vec_size = self.goal_vec_size
         additional_input[:goal_vec_size] = self._goal_vector(agent=agent)

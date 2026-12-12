@@ -43,23 +43,10 @@ if __name__ == "__main__":
         "float_goal_vector": [True],
     }
     variations = [
-        # {
-        #     "model_class": [CNN],
-        #     "hidden_layers": [
-        #         {"cnn_layers": [(3, 16, 0)], "mlp_layers": [256]},
-        #         {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
-        #         {"cnn_layers": [(3, 16, 0)], "mlp_layers": [512]},
-        #         {"cnn_layers": [(3, 16, 1)], "mlp_layers": [512]},
-        #         {"cnn_layers": [(5, 16, 0)], "mlp_layers": [256]},
-        #         {"cnn_layers": [(5, 16, 1)], "mlp_layers": [256]},
-        #         {"cnn_layers": [(5, 16, 0)], "mlp_layers": [512]},
-        #         {"cnn_layers": [(5, 16, 1)], "mlp_layers": [512]},
-        #     ],
-        #     "suffix": ["search1"],
-        #     "step_limit": [4000],
-        # },
-        # CNN_k3c16p1MLP_256_v9_r60_u4_l500000_s65536_b30_g0950_t4000_d0995
         {
+            "view_dims": [3],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
             "model_class": [CNN],
             "hidden_layers": [
                 {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
@@ -68,27 +55,9 @@ if __name__ == "__main__":
             "buffer_length": [500_000],
             "num_robots": [60],
             "target_update_interval": [4],
-            "batch_size": [65_536],
+            "suffix": ["3dims"],
+            "batch_size": [4096 * 16],
             "num_batches": [30],
-            "gamma": [0.95],
-            "step_limit": [4000],
-            "suffix": [""],
-        },
-        # MLP_512_v7_r60_u30_l500000_s32768_b10_g0990_t3000_d0995
-        {
-            "model_class": [MLP],
-            "hidden_layers": [
-                {"mlp_layers": [512]},
-            ],
-            "view_size": [7],
-            "buffer_length": [500_000],
-            "num_robots": [60],
-            "target_update_interval": [30],
-            "batch_size": [32_768],
-            "num_batches": [10],
-            "gamma": [0.99],
-            "step_limit": [3000],
-            "suffix": [""],
         },
     ]
 

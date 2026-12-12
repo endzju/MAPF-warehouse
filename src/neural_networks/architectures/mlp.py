@@ -21,9 +21,9 @@ class MLP(BaseModel):
         layers.append(nn.Linear(prev_size, self.output_size))
         self.network = nn.Sequential(*layers)
 
-    def forward(self, view, additional_input):
-        view_flat = view.view(view.size(0), -1)
-        combined = torch.cat([view_flat, additional_input], dim=1)
+    def forward(self, views_tensor, additional_input_tensor):
+        view_flat = views_tensor.view(views_tensor.size(0), -1)
+        combined = torch.cat([view_flat, additional_input_tensor], dim=1)
         return self.network(combined)
 
     @property

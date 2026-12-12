@@ -40,9 +40,9 @@ class CNN(BaseModel):
         mlp_layers.append(nn.Linear(prev_size, self.output_size))
         self.mlp = nn.Sequential(*mlp_layers)
 
-    def forward(self, view, additional_input):
-        cnn_features = self.cnn(view)
-        combined = torch.cat([cnn_features, additional_input], dim=1)
+    def forward(self, views_tensor, additional_input_tensor):
+        cnn_features = self.cnn(views_tensor)
+        combined = torch.cat([cnn_features, additional_input_tensor], dim=1)
         return self.mlp(combined)
 
     @property

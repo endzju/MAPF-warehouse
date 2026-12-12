@@ -48,34 +48,58 @@ def run_experiments(force_train: bool = True, eval: bool = True):
         "gamma": [0.95],
         "float_goal_vector": [True],
     }
+    # v9_r60_u30_l500000_s65536_b30_g0950_t4000_d0995_search1 -> 55.6 tasks / 100 ticks, very good with large number of robots
+
     variations = [
         {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
             "model_class": [CNN],
             "hidden_layers": [
                 {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
             ],
-            "num_batches": [16, 18, 20, 22, 24, 26, 28, 30, 32, 34],
-            "batch_size": [
-                4096 * 8,
-                4096 * 16,
-            ],
-            "suffix": ["search1"],
-            "step_limit": [4000],
+            "view_size": [9],
+            "buffer_length": [500_000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": ["4dims"],
+            "batch_size": [4096 * 4],
+            "num_batches": [30],
         },
         {
+            "view_dims": [3],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
             "model_class": [CNN],
             "hidden_layers": [
-                {"cnn_layers": [(3, 16, 0)], "mlp_layers": [256]},
                 {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
-                {"cnn_layers": [(3, 16, 0)], "mlp_layers": [512]},
-                {"cnn_layers": [(3, 16, 1)], "mlp_layers": [512]},
-                {"cnn_layers": [(5, 16, 0)], "mlp_layers": [256]},
-                {"cnn_layers": [(5, 16, 1)], "mlp_layers": [256]},
-                {"cnn_layers": [(5, 16, 0)], "mlp_layers": [512]},
-                {"cnn_layers": [(5, 16, 1)], "mlp_layers": [512]},
             ],
-            "suffix": ["search1"],
+            "view_size": [9],
+            "buffer_length": [500_000],
+            "num_robots": [60],
+            "target_update_interval": [4],
+            "suffix": ["3dims"],
+            "batch_size": [4096 * 4],
+            "num_batches": [30],
+            "float_goal_vector": [False],
+        },
+        {
+            "view_dims": [3],
+            "grid_size": [(20, 20)],
             "step_limit": [4000],
+            "model_class": [CNN],
+            "hidden_layers": [
+                {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
+            ],
+            "view_size": [9],
+            "buffer_length": [500_000],
+            "num_robots": [60],
+            "target_update_interval": [4],
+            "suffix": ["3dims"],
+            "batch_size": [4096 * 4],
+            "num_batches": [30],
+            "float_goal_vector": [True],
         },
     ]
 
