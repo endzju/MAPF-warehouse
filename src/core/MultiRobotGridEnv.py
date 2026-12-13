@@ -14,7 +14,7 @@ from src.models.depot import Depot
 from src.models.task import Task
 from src.models.tsp_solver import pyvrp_solver
 from src.utils.distance import manhattan_distance
-from src.utils.enums import TaskType
+from src.utils.enums import RewardType, TaskType
 
 ctypes.windll.shcore.SetProcessDpiAwareness(1)
 
@@ -110,6 +110,7 @@ class MultiRobotGridEnv(gym.Env):
 
         self.input_depots = input_depots or self._default_input_depots()
         self.output_depots = output_depots or self._default_output_depots()
+        self.cached_pos_close_to_depot = self._get_pos_close_to_output_depots()
         self._reset_depot_max_robots()
         if len(self.input_depots) != len(self.output_depots):
             raise ValueError(
@@ -120,6 +121,14 @@ class MultiRobotGridEnv(gym.Env):
         self.task_length = task_length
         self.id_counter = 0
         self.paused = False
+
+        self.reward_values = {
+            RewardType.WAIT: -1,
+            RewardType.GOOD_DIRECTION: 1.5,
+            RewardType.BAD_DIRECTION: -6,
+            RewardType.COLLISION: -20,
+            RewardType.GOAL: 100,
+        }
 
         # Akcje: 0=UP, 1=RIGHT, 2=DOWN, 3=LEFT, 4=WAIT
         self.action_space = spaces.MultiDiscrete([self.n_actions] * self.max_robots)
@@ -161,6 +170,17 @@ class MultiRobotGridEnv(gym.Env):
         self._sprite_cache = {}
         self._text_cache = {}
 
+    def _get_pos_close_to_output_depots(self) -> list[tuple[int, int]]:
+        close_pos_to_depots = []
+        for depot in self.output_depots:
+            x, y = depot.pos
+            for dx in range(-self.radius_from_depot, self.radius_from_depot + 1):
+                for dy in range(-self.radius_from_depot, self.radius_from_depot + 1):
+                    point = (x + dx, y + dy)
+                    if self._is_inside_grid(point):
+                        close_pos_to_depots.append(point)
+        return close_pos_to_depots
+
     def _get_unique_depots(self) -> list[Depot]:
         return list(set(self.input_depots + self.output_depots))
 
@@ -190,8 +210,8 @@ class MultiRobotGridEnv(gym.Env):
             )
 
     def _is_close_to_output_depots(self, pos: tuple[int, int]):
-        for depot in self.output_depots:
-            if manhattan_distance(depot.pos, pos) <= self.radius_from_depot:
+        for cached_pos in self.cached_pos_close_to_depot:
+            if manhattan_distance(cached_pos, pos) <= self.radius_from_depot:
                 return True
         return False
 
@@ -331,24 +351,27 @@ class MultiRobotGridEnv(gym.Env):
         next_pos: tuple[int, int],
         blocked_cells: set[tuple[int, int]],
     ):
-        reward = -1
-        if next_pos == agent.pos:
-            return reward
+
         x, y = next_pos
         if not self._is_inside_grid((x, y)) or next_pos in blocked_cells:
-            return -20
+            return self.reward_values[RewardType.COLLISION]
         if next_pos == agent.goal_pos:
-            return 100
+            return self.reward_values[RewardType.GOAL]
+        if next_pos == agent.pos:
+            return self.reward_values[RewardType.WAIT]
 
         old_dist = agent._goal_distance(agent.pos)
         new_dist = agent._goal_distance(next_pos)
-        dist_reward = old_dist - new_dist
+        dist = old_dist - new_dist
 
-        if dist_reward < 0:
-            dist_reward *= 5
-        else:
-            dist_reward *= 2.5
-        reward += dist_reward
+        if dist < 0:
+            return self.reward_values[RewardType.BAD_DIRECTION]
+        if dist > 0:
+            return self.reward_values[RewardType.GOOD_DIRECTION]
+
+        # TODO THIS FRAGMENT DOESNT WORK AND IS UNUSED
+
+        reward = self.reward_values[RewardType.WAIT]
 
         allow_modulo_reward = (
             abs(agent.pos[0] - agent.goal_pos[0])
@@ -400,15 +423,19 @@ class MultiRobotGridEnv(gym.Env):
                 rewards[agent.id] = self.reward(agent, next_pos, blocked)
                 blocked.add(next_pos)
                 if not self._is_inside_grid(next_pos):
+                    rewards[agent.id] = self.reward_values[RewardType.COLLISION]
                     continue
                 if (
                     agent.task_type != TaskType.LEAVE
                     and self._is_close_to_output_depots(next_pos)
                 ):
+                    rewards[agent.id] = self.reward_values[RewardType.COLLISION]
                     continue
                 agent.set_next_pos(next_pos)
-            else:
+            elif next_pos in blocked and next_pos not in previous_blocked:
                 additional_info["blocked_agents"].add(agent.id)
+                rewards[agent.id] = self.reward(agent, next_pos, previous_blocked)
+            else:
                 rewards[agent.id] = self.reward(agent, next_pos, previous_blocked)
 
         for agent in agent_list:
@@ -469,7 +496,12 @@ class MultiRobotGridEnv(gym.Env):
         observations = {}
         agent_positions = {agent.pos for agent in self.agents}
         agent_goal_positions = [
-            agent.goal_pos for agent in self.agents if agent.goal_pos is not None
+            agent.goal_pos
+            for agent in self.agents
+            if (
+                agent.goal_pos is not None
+                and manhattan_distance(agent.pos, agent.goal_pos) <= self.view_radius
+            )
         ]
         view_grids = self._build_view_grids(agent_positions, agent_goal_positions)
 
@@ -564,7 +596,7 @@ class MultiRobotGridEnv(gym.Env):
         # chanel 0: obstacle grid
         # chanel 1: other agents
         # chanel 2: other agents' goals
-        # chanel 3: own goal
+        # chanel 3: own goal - removed if view_dims < 4
 
         radius = self.view_radius
         window = self.view_window
@@ -572,6 +604,12 @@ class MultiRobotGridEnv(gym.Env):
         gx, gy = agent.goal_pos
 
         view[0] = self._padded_obstacle_grid[ax : ax + window, ay : ay + window]
+        for depot_pos in self.cached_pos_close_to_depot:
+            dist = manhattan_distance(depot_pos, agent.pos)
+            if dist <= self.radius_from_depot and dist <= radius:
+                depot_x, depot_y = depot_pos
+                view[0][depot_x - ax + radius, depot_y - ax + radius] = 1
+
         view[1:3] = view_grids[:, ax : ax + window, ay : ay + window]
         view[1, radius, radius] = 0
 
@@ -580,7 +618,7 @@ class MultiRobotGridEnv(gym.Env):
         if -radius <= gdx <= radius and -radius <= gdy <= radius:
             # Likewise the agent's own goal belongs in channel 3, not channel 2.
             view[2, gdy + radius, gdx + radius] = 0
-            if self.view_dims >= 3:
+            if self.view_dims >= 4:
                 view[3, gdy + radius, gdx + radius] = 1
 
         goal_vec_size = self.goal_vec_size

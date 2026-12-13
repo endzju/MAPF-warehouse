@@ -12,8 +12,8 @@ from tqdm import tqdm
 from src.agents.action_agent import ActionAgent
 from src.core.MultiRobotGridEnv import MultiRobotGridEnv
 from src.neural_networks.architectures.cnn import CNN
-from src.neural_networks.architectures.gat import MLP
-from src.neural_networks.architectures.mlp import GAT
+from src.neural_networks.architectures.gat import GAT
+from src.neural_networks.architectures.mlp import MLP
 from src.neural_networks.model_config import ModelConfig
 from src.utils.plots import plot_avg_delivery_times
 

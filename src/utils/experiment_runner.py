@@ -52,22 +52,6 @@ def run_experiments(force_train: bool = True, eval: bool = True):
 
     variations = [
         {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [CNN],
-            "hidden_layers": [
-                {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
-            ],
-            "view_size": [9],
-            "buffer_length": [500_000],
-            "num_robots": [60],
-            "target_update_interval": [10],
-            "suffix": ["4dims"],
-            "batch_size": [4096 * 4],
-            "num_batches": [30],
-        },
-        {
             "view_dims": [3],
             "grid_size": [(20, 20)],
             "step_limit": [4000],
@@ -78,8 +62,8 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "view_size": [9],
             "buffer_length": [500_000],
             "num_robots": [60],
-            "target_update_interval": [4],
-            "suffix": ["3dims"],
+            "target_update_interval": [10],
+            "suffix": ["3dims2"],
             "batch_size": [4096 * 4],
             "num_batches": [30],
             "float_goal_vector": [False],
@@ -95,11 +79,27 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "view_size": [9],
             "buffer_length": [500_000],
             "num_robots": [60],
-            "target_update_interval": [4],
-            "suffix": ["3dims"],
+            "target_update_interval": [10],
+            "suffix": ["3dims2"],
             "batch_size": [4096 * 4],
             "num_batches": [30],
             "float_goal_vector": [True],
+        },
+        {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
+            "model_class": [CNN],
+            "hidden_layers": [
+                {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
+            ],
+            "view_size": [9],
+            "buffer_length": [500_000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": ["4dims2"],
+            "batch_size": [4096 * 4],
+            "num_batches": [30],
         },
     ]
 
