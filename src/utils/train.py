@@ -241,7 +241,7 @@ def train(
     target_update_interval: int,
     gamma: float,
     # Other params:
-    verbose: int = 0,
+    verbose: int = 2,
     plot: bool = True,
     lr=1e-4,
 ) -> tuple[list[nn.Module], list[float], list[float]]:

@@ -608,7 +608,7 @@ class MultiRobotGridEnv(gym.Env):
             dist = manhattan_distance(depot_pos, agent.pos)
             if dist <= self.radius_from_depot and dist <= radius:
                 depot_x, depot_y = depot_pos
-                view[0][depot_x - ax + radius, depot_y - ax + radius] = 1
+                view[0][depot_x - ax + radius, depot_y - ay + radius] = 1
 
         view[1:3] = view_grids[:, ax : ax + window, ay : ay + window]
         view[1, radius, radius] = 0
