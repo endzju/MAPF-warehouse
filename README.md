@@ -2,7 +2,7 @@
 
 How to run simulation?
 ```bash
-uv run python -m src.main
+uv run python -m main
 ```
 
 How to train models?
@@ -11,14 +11,14 @@ Configure models, view sizes and number of robots in `src.utils.experiment_runne
 
 then run:
 ```bash
-uv run python -m src.utils.experiment_runner
+uv run python -m utils.experiment_runner
 ```
 
 To compare results configure `src.utils.experiment_plotter.py`
 
 then run:
 ```bash
-uv run python -m src.utils.experiment_plotter
+uv run python -m utils.experiment_plotter
 ```
 
 Ideas:

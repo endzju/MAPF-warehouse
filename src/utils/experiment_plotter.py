@@ -2,10 +2,10 @@ from itertools import product
 
 import torch
 
-from src.neural_networks.architectures.cnn import CNN
-from src.neural_networks.architectures.mlp import MLP
-from src.neural_networks.model_config import ModelConfig
-from src.utils.plots import plot_delivery_efficiency, plot_delivery_throughput
+from training.neural_networks.architectures.cnn import CNN
+from training.neural_networks.architectures.mlp import MLP
+from training.neural_networks.model_config import ModelConfig
+from training.train.plots import plot_delivery_efficiency, plot_delivery_throughput
 
 
 def add_product(train_params_grid: dict, models_settings: list[dict]):

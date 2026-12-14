@@ -2,11 +2,11 @@ from itertools import product
 
 import torch
 
-from src.neural_networks.architectures.cnn import CNN
-from src.neural_networks.architectures.mlp import MLP
-from src.neural_networks.model_config import ModelConfig
-from src.utils.evaluate import run_evaluation
-from src.utils.train import run_training
+from training.neural_networks.architectures.cnn import CNN
+from training.neural_networks.architectures.mlp import MLP
+from training.neural_networks.model_config import ModelConfig
+from training.train.evaluate import run_evaluation
+from training.train.train import run_training
 
 
 def add_product(train_params_grid: dict, models_settings: list[dict]):
@@ -44,7 +44,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
         "suffix": ["sample1"],
         "batch_size": [4096 * 16],
         "num_batches": [25],
-        "num_episodes": [1200],
+        "num_episodes": [3],  # [1200],
         "gamma": [0.95],
         "float_goal_vector": [True],
     }
@@ -63,7 +63,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "buffer_length": [500_000],
             "num_robots": [60],
             "target_update_interval": [10],
-            "suffix": ["3dims3"],
+            "suffix": ["3dims4"],
             "batch_size": [4096 * 4],
             "num_batches": [30],
             "float_goal_vector": [False],
@@ -80,7 +80,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "buffer_length": [500_000],
             "num_robots": [60],
             "target_update_interval": [10],
-            "suffix": ["3dims3"],
+            "suffix": ["3dims4"],
             "batch_size": [4096 * 4],
             "num_batches": [30],
             "float_goal_vector": [True],
@@ -97,7 +97,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "buffer_length": [500_000],
             "num_robots": [60],
             "target_update_interval": [10],
-            "suffix": ["4dims3"],
+            "suffix": ["4dims4"],
             "batch_size": [4096 * 4],
             "num_batches": [30],
         },

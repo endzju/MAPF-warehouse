@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import torch
-import torch.nn as nn
+from torch import nn
 
 
 def load_model(model_path: str, model_class: nn.Module):

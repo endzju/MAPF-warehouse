@@ -3,12 +3,12 @@ from pathlib import Path
 
 import torch
 
-from src.agents.action_agent import ActionAgent
-from src.core.MultiRobotGridEnv import MultiRobotGridEnv
-from src.neural_networks.architectures.cnn import CNN
-from src.neural_networks.architectures.mlp import MLP
-from src.neural_networks.model_config import ModelConfig
-from src.utils.enums import TaskType
+from training.agents.action_agent import ActionAgent
+from training.core.MultiRobotGridEnv import MultiRobotGridEnv
+from training.neural_networks.architectures.cnn import CNN
+from training.neural_networks.architectures.mlp import MLP
+from training.neural_networks.model_config import ModelConfig
+from utils.enums import TaskType
 
 _ = [CNN, MLP]
 
