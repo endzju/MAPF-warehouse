@@ -1,11 +1,11 @@
-from utils.enums import TaskType
+from utils.enums import TrainTaskType
 
 
 class Task:
     def __init__(
         self,
         goal_positions: list[tuple[int, int]],
-        goal_types: list[TaskType],
+        goal_types: list[TrainTaskType],
         id: int = -1,
     ):
         self.goal_positions = goal_positions
@@ -15,7 +15,7 @@ class Task:
             raise ValueError("Task must have goal_types")
         self.id = id
 
-    def pop_next(self) -> tuple[tuple[int, int], TaskType]:
+    def pop_next(self) -> tuple[tuple[int, int], TrainTaskType]:
         if self.task_index == len(self.goal_positions):
             raise IndexError(
                 f"No more tasks, task_id{self.id}, task_index{self.task_index}"

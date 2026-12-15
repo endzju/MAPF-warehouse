@@ -1,0 +1,9 @@
+zamiana enum RobotStatus na:
+
+class RobotStatus(StrEnum):
+    MOVING = "MOVING"
+    WAITING = "WAITING"
+    ENTERING = "ENTERING"
+    LEAVING = "LEAVING"
+    PICKING = "PICKING"
+    DROPPING = "DROPPING"

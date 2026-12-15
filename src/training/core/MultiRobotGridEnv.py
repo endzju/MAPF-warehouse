@@ -14,7 +14,7 @@ from training.models.depot import Depot
 from training.models.task import Task
 from training.models.tsp_solver import pyvrp_solver
 from utils.distance import manhattan_distance
-from utils.enums import RewardType, TaskType
+from utils.enums import RewardType, TrainTaskType
 
 ctypes.windll.shcore.SetProcessDpiAwareness(1)
 
@@ -43,7 +43,7 @@ class MultiRobotGridEnv(gym.Env):
         y_position_float: bool = False,
         input_depots: list[Depot] | None = None,
         output_depots: list[Depot] | None = None,
-        action_times: dict[TaskType, int] | None = None,
+        action_times: dict[TrainTaskType, int] | None = None,
         tasks: list[Task] | None = None,
         obstacles: set[tuple[int, int]] | None = None,
         task_tsp: bool = False,
@@ -59,10 +59,10 @@ class MultiRobotGridEnv(gym.Env):
         self.avg_delivery_time = 0
         self.deliveries = 0
         self.action_times = action_times or {
-            TaskType.ENTER: 1,
-            TaskType.PICKUP: 1,
-            TaskType.LEAVE: 1,
-            TaskType.MOVE: 1,
+            TrainTaskType.ENTER: 1,
+            TrainTaskType.PICKUP: 1,
+            TrainTaskType.LEAVE: 1,
+            TrainTaskType.MOVE: 1,
         }
         self.given_tasks = tasks or []
         self.tasks = []
@@ -292,7 +292,7 @@ class MultiRobotGridEnv(gym.Env):
             for i in range(self.num_tasks):
                 goal_positions = [empty_cells[j] for j in goal_indices[i]]
 
-                goal_types = [TaskType.PICKUP] * len(goal_positions)
+                goal_types = [TrainTaskType.PICKUP] * len(goal_positions)
                 task = Task(goal_positions=goal_positions, goal_types=goal_types, id=i)
                 self.tasks.append(task)
 
@@ -421,7 +421,7 @@ class MultiRobotGridEnv(gym.Env):
                     rewards[agent.id] = self.reward_values[RewardType.COLLISION]
                     continue
                 if (
-                    agent.task_type != TaskType.LEAVE
+                    agent.task_type != TrainTaskType.LEAVE
                     and self._is_close_to_output_depots(next_pos)
                 ):
                     rewards[agent.id] = self.reward_values[RewardType.COLLISION]
@@ -484,7 +484,7 @@ class MultiRobotGridEnv(gym.Env):
                         action_times=self.action_times,
                         stuck_time=self.stuck_time,
                     )
-                agent.busy_time = self.action_times[TaskType.ENTER]
+                agent.busy_time = self.action_times[TrainTaskType.ENTER]
                 self.agents.add(agent)
                 previous_blocked.add(in_depot.pos)
                 in_depot.stored_robots -= 1
@@ -603,7 +603,7 @@ class MultiRobotGridEnv(gym.Env):
         view[0] = self._padded_obstacle_grid[ax : ax + window, ay : ay + window]
         # Mark the same no-go cells used for collision checks. Leave agents must
         # enter the exit zone, so they keep seeing those cells as free.
-        if agent.task_type != TaskType.LEAVE:
+        if agent.task_type != TrainTaskType.LEAVE:
             for depot_x, depot_y in self.cached_pos_close_to_depot:
                 gdx = depot_x - ax
                 gdy = depot_y - ay
@@ -664,14 +664,14 @@ class MultiRobotGridEnv(gym.Env):
                 for i in range(len(positions) - 1):
                     moving_time += (
                         manhattan_distance(positions[i], positions[i + 1])
-                        * self.action_times[TaskType.MOVE]
+                        * self.action_times[TrainTaskType.MOVE]
                     )
                 all_deliveries_time += moving_time
 
                 relative_exit_time = moving_time + (
-                    len(task.goal_positions) * self.action_times[TaskType.PICKUP]
-                    + self.action_times[TaskType.ENTER]
-                    + self.action_times[TaskType.LEAVE]
+                    len(task.goal_positions) * self.action_times[TrainTaskType.PICKUP]
+                    + self.action_times[TrainTaskType.ENTER]
+                    + self.action_times[TrainTaskType.LEAVE]
                 )
 
                 if len(absolute_exit_times_heap) == in_depot.stored_robots:
@@ -682,7 +682,8 @@ class MultiRobotGridEnv(gym.Env):
                 heapq.heappush(absolute_exit_times_heap, absolute_exit_time)
                 exit_times.append(absolute_exit_time)
                 time_from_start += (
-                    self.action_times[TaskType.ENTER] + self.action_times[TaskType.MOVE]
+                    self.action_times[TrainTaskType.ENTER]
+                    + self.action_times[TrainTaskType.MOVE]
                 )
 
             out_time_dict[out_depot] += exit_times
@@ -701,8 +702,8 @@ class MultiRobotGridEnv(gym.Env):
                 time_list[i] = new_dist
                 min_dist = (
                     time_list[i]
-                    + self.action_times[TaskType.MOVE]
-                    + self.action_times[TaskType.LEAVE]
+                    + self.action_times[TrainTaskType.MOVE]
+                    + self.action_times[TrainTaskType.LEAVE]
                 )
         return all_deliveries_time / len(self.tasks)
 
@@ -892,7 +893,7 @@ class MultiRobotGridEnv(gym.Env):
             if agent.goal_pos:
                 pos_x = offset_x + agent.goal_pos[0] * dynamic_cell_size
                 pos_y = offset_y + agent.goal_pos[1] * dynamic_cell_size
-                is_exit = agent.task_type == TaskType.LEAVE
+                is_exit = agent.task_type == TrainTaskType.LEAVE
                 goal_img = self.exit_img if is_exit else self.package_img
 
                 goal_scaled = self._tinted_sprite(
@@ -924,15 +925,15 @@ class MultiRobotGridEnv(gym.Env):
             # Entering grid
             if agent.is_entering_grid():
                 agent_scale = (
-                    agent.action_times[TaskType.ENTER]
+                    agent.action_times[TrainTaskType.ENTER]
                     - agent.busy_time
                     - 1
                     + animation_progress
-                ) / agent.action_times[TaskType.ENTER]
+                ) / agent.action_times[TrainTaskType.ENTER]
             elif agent.is_leaving_grid():
                 agent_scale = (
                     agent._get_exit_wait_length() - 1 + animation_progress
-                ) / agent.action_times[TaskType.LEAVE]
+                ) / agent.action_times[TrainTaskType.LEAVE]
                 agent_scale = 1 - agent_scale
 
             pos_x = offset_x + round(moving_pos_x * dynamic_cell_size)

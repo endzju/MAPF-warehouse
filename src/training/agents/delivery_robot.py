@@ -3,7 +3,7 @@ from collections import deque
 # if TYPE_CHECKING:
 from training.models.depot import Depot
 from training.models.task import Task
-from utils.enums import TaskType
+from utils.enums import TrainTaskType
 
 
 class DeliveryRobot:
@@ -12,10 +12,10 @@ class DeliveryRobot:
     depot: Depot
     id: int
     was_blocked: bool
-    action_times: dict[TaskType, int]
+    action_times: dict[TrainTaskType, int]
     step_count: int
     goal_pos: tuple[int, int] | None
-    task_type: TaskType | None
+    task_type: TrainTaskType | None
     next_pos: tuple[int, int] | None
     pos_history: deque[tuple[int, int]]
     busy_time: int
@@ -29,7 +29,7 @@ class DeliveryRobot:
         in_depot: Depot,
         out_depot: Depot,
         id: int,
-        action_times: dict[TaskType, int] | None = None,
+        action_times: dict[TrainTaskType, int] | None = None,
         busy_time=0,
         stuck_time=0,
     ):
@@ -40,8 +40,8 @@ class DeliveryRobot:
         self.id = id
         self.was_blocked = False
         self.action_times = action_times or {
-            TaskType.PICKUP: 1,
-            TaskType.LEAVE: 1,
+            TrainTaskType.PICKUP: 1,
+            TrainTaskType.LEAVE: 1,
         }
         self.step_count: int = 0
         self.move_count: int = 0
@@ -88,14 +88,14 @@ class DeliveryRobot:
         self.pos_history.append(self.pos)
         self.stuck_pos_history.append(self.pos)
         if self.next_pos != self.pos:
-            self.busy_time = self.action_times[TaskType.MOVE] - 1
+            self.busy_time = self.action_times[TrainTaskType.MOVE] - 1
         if self.next_pos:
             self.pos = self.next_pos
             self.next_pos = None
 
     def finish_goal(self):
         self.busy_time = self.action_times[self.task_type]
-        if self.task_type == TaskType.LEAVE:
+        if self.task_type == TrainTaskType.LEAVE:
             self.in_depot.finished_tasks.append(self.task)
             self.should_exit = True
         self.allow_next_observation = True
@@ -135,7 +135,7 @@ class DeliveryRobot:
         return self.busy_time > 0
 
     def is_entering_grid(self) -> bool:
-        return self.step_count <= self.action_times[TaskType.ENTER]
+        return self.step_count <= self.action_times[TrainTaskType.ENTER]
 
     def is_leaving_grid(self) -> bool:
         return (
@@ -144,7 +144,7 @@ class DeliveryRobot:
 
     def _get_exit_wait_length(self) -> int:
         count = 0
-        for idx in range(-1, -self.action_times[TaskType.LEAVE] - 1, -1):
+        for idx in range(-1, -self.action_times[TrainTaskType.LEAVE] - 1, -1):
             if self.pos_history[idx] == self.out_depot.pos:
                 count += 1
         return count
@@ -159,7 +159,7 @@ class DeliveryRobot:
         if self.should_exit:
             return
         if self.task.is_completed():
-            self.goal_pos, self.task_type = self.out_depot.pos, TaskType.LEAVE
+            self.goal_pos, self.task_type = self.out_depot.pos, TrainTaskType.LEAVE
             return
         self.goal_pos, self.task_type = self.task.pop_next()
 

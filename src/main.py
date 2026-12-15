@@ -8,7 +8,7 @@ from training.core.MultiRobotGridEnv import MultiRobotGridEnv
 from training.neural_networks.architectures.cnn import CNN
 from training.neural_networks.architectures.mlp import MLP
 from training.neural_networks.model_config import ModelConfig
-from utils.enums import TaskType
+from utils.enums import TrainTaskType
 
 _ = [CNN, MLP]
 
@@ -152,10 +152,10 @@ if __name__ == "__main__":
     manhattan_delivery_times = []
     delivery_times = []
     action_times = {
-        TaskType.ENTER: 1,
-        TaskType.PICKUP: 1,
-        TaskType.LEAVE: 1,
-        TaskType.MOVE: 1,
+        TrainTaskType.ENTER: 1,
+        TrainTaskType.PICKUP: 1,
+        TrainTaskType.LEAVE: 1,
+        TrainTaskType.MOVE: 1,
     }
     env = MultiRobotGridEnv(
         **model_config.get_env_params(),

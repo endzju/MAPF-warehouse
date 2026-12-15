@@ -1,16 +1,70 @@
-from enum import Enum
+from enum import StrEnum
 
 
-class TaskType(Enum):
-    ENTER = 0
-    PICKUP = 1
-    LEAVE = 2
-    MOVE = 3
+class TrainTaskType(StrEnum):
+    ENTER = "ENTER"
+    PICKUP = "PICKUP"
+    LEAVE = "LEAVE"
+    MOVE = "MOVE"
 
 
-class RewardType(Enum):
-    WAIT = 0
-    GOOD_DIRECTION = 1
-    BAD_DIRECTION = 2
-    COLLISION = 3
-    GOAL = 4
+class TaskType(StrEnum):
+    STORE = "STORE"
+    RETRIEVE = "RETRIEVE"
+
+
+class RewardType(StrEnum):
+    WAIT = "WAIT"
+    GOOD_DIRECTION = "GOOD_DIRECTION"
+    BAD_DIRECTION = "BAD_DIRECTION"
+    COLLISION = "COLLISION"
+    GOAL = "GOAL"
+
+
+class OrderStatus(StrEnum):
+    COMPLETED = "COMPLETED"
+    IN_PROGRESS = "IN_PROGRESS"
+    QUEUED = "QUEUED"
+    CANCELED = "CANCELED"
+
+
+class Action(StrEnum):
+    UP = "UP"
+    RIGHT = "RIGHT"
+    DOWN = "DOWN"
+    LEFT = "LEFT"
+    WAIT = "WAIT"
+
+
+class DepotType(StrEnum):
+    INPUT = "INPUT"
+    OUTPUT = "OUTPUT"
+
+
+class RobotStatus(StrEnum):
+    MOVING = "MOVING"
+    WAITING = "WAITING"
+    ENTERING = "ENTERING"
+    LEAVING = "LEAVING"
+    PICKING = "PICKING"
+    DROPPING = "DROPPING"
+
+
+class SimulationStatus(StrEnum):
+    STOPPED = "STOPPED"
+    ACTIVE = "ACTIVE"
+    PAUSED = "PAUSED"
+
+
+class OperationType(StrEnum):
+    ENTER = "ENTER"
+    LEAVE = "LEAVE"
+    BASE_SHELL_INTERACTION = "BASE_SHELL_INTERACTION"
+    PER_LEVEL_SHELL_INTERACTION = "PER_LEVEL_SHELL_INTERACTION"
+    MOVE = "MOVE"
+
+
+class PlacementStrategy(StrEnum):
+    RANDOM = "RANDOM"
+    CLOSEST = "CLOSEST"
+    EVENLY = "EVENLY"

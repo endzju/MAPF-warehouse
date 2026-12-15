@@ -44,7 +44,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
         "suffix": ["sample1"],
         "batch_size": [4096 * 16],
         "num_batches": [25],
-        "num_episodes": [3],  # [1200],
+        "num_episodes": [1200],
         "gamma": [0.95],
         "float_goal_vector": [True],
     }
@@ -100,6 +100,24 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "suffix": ["4dims4"],
             "batch_size": [4096 * 4],
             "num_batches": [30],
+            "float_goal_vector": [True],
+        },
+        {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
+            "model_class": [CNN],
+            "hidden_layers": [
+                {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
+            ],
+            "view_size": [9],
+            "buffer_length": [500_000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": ["4dims4"],
+            "batch_size": [4096 * 4],
+            "num_batches": [30],
+            "float_goal_vector": [False],
         },
     ]
 
