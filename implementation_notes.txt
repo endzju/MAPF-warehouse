@@ -7,3 +7,17 @@ class RobotStatus(StrEnum):
     LEAVING = "LEAVING"
     PICKING = "PICKING"
     DROPPING = "DROPPING"
+
+
+order manager ma 2 funkcje do anulowania orderu, powinnien zwracac bool
+
+order_status to powinno byc enum nie string
+
+task manager przechowuje wszystkie taski jako dict, nie rozdziela na active i closed
+get_task_status zamieniamy na is_task_completed zwracający bool
+get_next_target ogarnia robot manager
+
+id w storageCell jest niepotrzebne
+
+depot nie ma metod, robot_manager zarządza robotami,
+depot jest tylko informacją dla magazynu jakim jest polem

@@ -7,9 +7,9 @@ class ActionAgent:
     def __init__(
         self,
         model: nn.Module,
-        epsilon: float = 1.0,
-        epsilon_min: float = 0.01,
-        decay: float = 0.995,
+        epsilon: float = 0,
+        epsilon_min: float = 0,
+        decay: float = 0,
     ):
         self.model = model
         self.epsilon = epsilon

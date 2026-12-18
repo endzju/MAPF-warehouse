@@ -28,6 +28,13 @@ class OrderStatus(StrEnum):
     CANCELED = "CANCELED"
 
 
+class TaskStatus(StrEnum):
+    QUEUED = "QUEUED"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+    CANCELED = "CANCELED"
+
+
 class Action(StrEnum):
     UP = "UP"
     RIGHT = "RIGHT"
@@ -42,12 +49,19 @@ class DepotType(StrEnum):
 
 
 class RobotStatus(StrEnum):
+    INACTIVE = "INACTIVE"
     MOVING = "MOVING"
     WAITING = "WAITING"
     ENTERING = "ENTERING"
     LEAVING = "LEAVING"
     PICKING = "PICKING"
     DROPPING = "DROPPING"
+
+
+class GoalType(StrEnum):
+    PICK = "PICK"
+    DROP = "DROP"
+    LEAVE = "LEAVE"
 
 
 class SimulationStatus(StrEnum):

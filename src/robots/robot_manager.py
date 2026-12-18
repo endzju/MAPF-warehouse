@@ -1,213 +1,362 @@
 import random
 from collections import deque
 
-import numpy as np
-
-from orders.task_manager import Task
+from orders.task import Task
 from robots.decision_manager import DecisionManager
 from robots.delivery_robot import DeliveryRobot
 from simulation.config_manager import config_manager
 from utils.distance import closest_position, closest_ratio_position
-from utils.enums import Action, PlacementStrategy, RobotStatus, TaskType
+from utils.enums import Action, GoalType, PlacementStrategy, RobotStatus, TaskType
 from warehouse.warehouse import Warehouse
 
 
 class RobotManager:
+    """Drives robots through their task:
+
+    STORE:    enter (carrying container) -> drop at storage cell -> leave
+    RETRIEVE: enter -> pick at storage cell -> leave (carrying container)
+              containers stacked above the target are picked and dropped
+              elsewhere first.
+    """
+
     def __init__(
-        self, warehouse: Warehouse, placement_strategy: PlacementStrategy
+        self,
+        warehouse: Warehouse,
+        decision_manager: DecisionManager,
+        placement_strategy: PlacementStrategy | None = None,
+        max_robots: int | None = None,
+        rng: random.Random | None = None,
     ) -> None:
-        self._moving_robots: set[DeliveryRobot] = set()
-        self._interacting_robots: set[DeliveryRobot] = set()
-        self._inactive_robots: deque[DeliveryRobot] = deque()
         self._warehouse: Warehouse = warehouse
+        self._decision_manager: DecisionManager = decision_manager
         self._placement_strategy: PlacementStrategy = (
-            placement_strategy or PlacementStrategy.RANDOM
+            placement_strategy or config_manager.placement_strategy
+        )
+        self._rng = rng or random.Random()
+        self._tick = 0
+
+        if max_robots is None:
+            max_robots = config_manager.max_robots
+        self._robots: list[DeliveryRobot] = [
+            DeliveryRobot(id=i) for i in range(max_robots)
+        ]
+        self._inactive_robots: deque[DeliveryRobot] = deque(self._robots)
+        self._active_robots: dict[int, DeliveryRobot] = {}
+        self._robots_to_extract: set[DeliveryRobot] = set()
+        self._finished_tasks: list[Task] = []
+
+    @property
+    def placement_strategy(self) -> PlacementStrategy:
+        return self._placement_strategy
+
+    @placement_strategy.setter
+    def placement_strategy(self, strategy: PlacementStrategy) -> None:
+        self._placement_strategy = PlacementStrategy(strategy)
+
+    def get_robots(self) -> list[DeliveryRobot]:
+        return list(self._robots)
+
+    def get_active_robots(self) -> list[DeliveryRobot]:
+        return list(self._active_robots.values())
+
+    def num_inactive_robots(self) -> int:
+        return len(self._inactive_robots)
+
+    def get_finished_tasks(self) -> list[Task]:
+        return list(self._finished_tasks)
+
+    def _sync_warehouse(self) -> None:
+        self._warehouse.sync_robots(self._active_robots.values())
+
+    # Finishing actions
+
+    def _finish_action(self, robot: DeliveryRobot) -> None:
+        match robot.status:
+            case RobotStatus.MOVING:
+                robot.execute_move()
+            case RobotStatus.PICKING:
+                self._finish_picking(robot)
+            case RobotStatus.DROPPING:
+                self._finish_dropping(robot)
+            case RobotStatus.LEAVING:
+                self._finish_leaving(robot)
+
+    def _finish_picking(self, robot: DeliveryRobot) -> None:
+        container = self._warehouse.pop_container(robot.pos)
+        robot.set_container(container)
+        self._plan(robot)
+
+    def _finish_dropping(self, robot: DeliveryRobot) -> None:
+        container = robot.pop_container()
+        self._warehouse.push_container(robot.pos, container)
+        self._warehouse.release_slot(robot.clear_reserved_drop_pos())
+        task = robot.task
+        if container == task.container and (
+            task.task_type == TaskType.STORE or task.is_canceled()
+        ):
+            # A store, or a container put back after a canceled task.
+            self._warehouse.on_container_stored(container)
+            if task.task_type == TaskType.STORE and not task.is_canceled():
+                task.complete(self._tick)
+        self._plan(robot)
+
+    def _finish_leaving(self, robot: DeliveryRobot) -> None:
+        task = robot.task
+        if (
+            task.task_type == TaskType.RETRIEVE
+            and robot.has_task_container()
+            and not task.is_canceled()
+        ):
+            task.complete(self._tick)
+            self._warehouse.on_container_removed(robot.container)
+        self._finished_tasks.append(task)
+        self._robots_to_extract.discard(robot)
+        self._active_robots.pop(robot.id)
+        robot.deactivate()
+        self._inactive_robots.append(robot)
+
+    # Planning
+
+    def _must_drop(self, robot: DeliveryRobot) -> bool:
+        """Anything the robot carries stays in the warehouse, except the
+        container of a retrieve task that is still going ahead."""
+        if not robot.has_container():
+            return False
+        task = robot.task
+        if task.is_canceled() or not robot.has_task_container():
+            return True
+        return task.task_type == TaskType.STORE
+
+    def _plan(self, robot: DeliveryRobot) -> None:
+        """Sets the next destination based on the task and carried container."""
+        task = robot.task
+        retrieving = (
+            task.task_type == TaskType.RETRIEVE
+            and not robot.has_container()
+            and not task.is_finished()
         )
 
-        self._max_robots: int = config_manager.max_robots
-        self._decision_manager: DecisionManager = DecisionManager(self._warehouse)
+        if self._must_drop(robot):
+            self._plan_drop(robot)
+        elif retrieving:
+            source = self._warehouse.locate_container(task.container, robot.pos)
+            robot.set_goal(source, GoalType.PICK)
+        else:
+            exit_pos = self._warehouse.get_closest_exit_position(robot.pos)
+            robot.set_goal(exit_pos, GoalType.LEAVE)
 
-    def _get_observations(
-        self, agents: list[DeliveryRobot]
-    ) -> dict[DeliveryRobot, dict[str, np.ndarray]]:
-        return self._warehouse.get_observations(agents)
+    def _plan_drop(self, robot: DeliveryRobot) -> None:
+        if robot.reserved_drop_pos is None:
+            drop_pos = self._get_available_drop_position(robot.pos)
+            if drop_pos is not None:
+                self._warehouse.reserve_slot(drop_pos)
+                robot.reserve_drop_pos(drop_pos)
+        robot.set_goal(robot.reserved_drop_pos, GoalType.DROP)
 
-    def _finish_interactions(self):
-        """If there are robots interacting, try to finish them
-        and set next moving destination.
-        """
-        for r in self._interacting_robots:
-            if r.is_interacting():
-                continue
-            self._interacting_robots.remove(r)
-
-            if r.status == RobotStatus.LEAVING:
-                r.task.complete()
-                self._inactive_robots.append(r)
-
-            elif r.status == RobotStatus.ENTERING:
-                self._moving_robots.add(r)
-                if r.has_container():
-                    r.set_destination(r.task.destination)
-                else:
-                    r.set_destination(r.task.source)
-
-            elif r.status == RobotStatus.PICKING:
-                if r._container is not None:
-                    raise ValueError("Robot already have a container")
-                self._moving_robots.add(r)
-                container = self._warehouse.pop_container(r.pos)
-                r.set_container(container)
-                if r.has_task_container() and r.task.task_type == TaskType.RETRIEVE:
-                    exit_pos = self._get_available_exit_position(r.pos)
-                    r.set_destination(exit_pos)
-                else:
-                    drop_pos = self._get_available_drop_position(r.pos)
-                    r.set_destination(drop_pos)
-
-            elif r.status == RobotStatus.DROPPING:
-                self._moving_robots.add(r)
-                container = r.pop_container()
-                self._warehouse.push_container(r.pos, container)
-                if r.task.container == container and r.task.task_type == TaskType.STORE:
-                    exit_pos = self._get_available_exit_position(r.pos)
-                    r.set_destination(exit_pos)
-                    r.task.complete()
-                else:
-                    r.set_destination(r.task.source)
-
-    def _get_available_drop_position(self, pos: tuple[int, int]) -> tuple[int, int]:
+    def _get_available_drop_position(
+        self, pos: tuple[int, int]
+    ) -> tuple[int, int] | None:
         """Returns a position where the robot can drop its container.
         No other robot shoud pick from this cell"""
         available_storage_cells = (
             self._warehouse.get_storage_cells_with_available_space()
         )
-        active_robots = self._moving_robots | self._interacting_robots
+        for r in self._active_robots.values():
+            if (
+                r.task.task_type == TaskType.RETRIEVE
+                and not r.has_task_container()
+                and not r.task.is_finished()
+            ):
+                available_storage_cells.discard(r.pick_pos)
 
-        for r in active_robots:
-            if r.task.task_type == TaskType.STORE:
-                continue
-            if r.task.task_type == TaskType.RETRIEVE and r.has_task_container():
-                continue
-            available_storage_cells.remove(r.task.source)
+        if not available_storage_cells:
+            return None
+        candidates = sorted(available_storage_cells)
+        match self._placement_strategy:
+            case PlacementStrategy.RANDOM:
+                return self._rng.choice(candidates)
+            case PlacementStrategy.CLOSEST:
+                return closest_position(pos, candidates)
+            case PlacementStrategy.EVENLY:
+                return closest_ratio_position(self._warehouse, pos, candidates)
+        raise ValueError(f"Unknown placement strategy: {self._placement_strategy}")
 
-        if self._placement_strategy == PlacementStrategy.RANDOM:
-            return random.choice(available_storage_cells)
-        elif self._placement_strategy == PlacementStrategy.CLOSEST:
-            return closest_position(pos, available_storage_cells)
-        elif self._placement_strategy == PlacementStrategy.EVENLY:
-            return closest_ratio_position(self._warehouse, pos, available_storage_cells)
+    def _goal_is_stale(self, robot: DeliveryRobot) -> bool:
+        if robot.destination is None:
+            return True
+        return robot.goal_type == GoalType.PICK and not (
+            self._warehouse.is_container_at_position(
+                robot.destination, robot.task.container
+            )
+        )
 
-    def _get_available_exit_position(self, pos: tuple[int, int]) -> tuple[int, int]:
-        """Returns output depot position where robot can exit."""
-        output_depot_positions = self._warehouse.get_output_depot_positions()
-        return closest_position(pos, output_depot_positions)
+    # Interactions
 
     def _start_interaction(self, robot: DeliveryRobot) -> None:
         """Handles interaction when robot moved to its current destination"""
-
-        if robot.is_interacting():
-            raise ValueError("Robot interacting in moving_robots set")
-
-        self._interacting_robots.add(robot)
-        self._moving_robots.remove(robot)
-
-        # Going to leave
-        if robot.pos in self._warehouse.get_output_depot_positions():
-            if (
-                robot.task.task_type == TaskType.STORE
-                and not robot.has_container()
-                or (
-                    robot.task.task_type == TaskType.RETRIEVE
-                    and robot.has_task_container()
-                )
-            ):
+        robot.clear_position_history()
+        match robot.goal_type:
+            case GoalType.LEAVE:
                 robot.start_leaving()
+            case GoalType.PICK:
+                free_levels = self._warehouse.get_storage_cell_capacity(robot.pos)
+                robot.start_picking(free_levels)
+            case GoalType.DROP:
+                free_levels = self._warehouse.get_storage_cell_capacity(robot.pos)
+                robot.start_dropping(free_levels)
 
-            else:
-                print(robot)
-                raise ValueError("Robot can't leave")
+    # Cancellation
 
-        # Going to pick
-        elif not robot.has_container():
-            robot.start_picking()
+    def extract_robot(self, task: Task) -> None:
+        """The robot abandons `task`: it drops any container it carries
+        into the warehouse and then leaves. A robot that already started
+        leaving finishes the exit and keeps the container."""
+        for r in self._active_robots.values():
+            if r.task is task:
+                self._robots_to_extract.add(r)
+                return
 
-        # Going to drop
-        elif robot.has_container():
-            robot.start_dropping()
-        else:
-            print(robot)
-            raise ValueError("Robot can't interract")
+    def _try_extract_robot(self, robot: DeliveryRobot) -> bool:
+        # Busy includes the whole exit. Leaving is finished by _finish_leaving
+        # before this runs, so a robot that already started leaving is never
+        # turned around.
+        if not robot.is_active() or robot.is_busy():
+            return not robot.is_active()
+        task = robot.task
+        if task.is_finished():
+            return True
 
-    def _start_interactions(self):
-        for r in self._moving_robots:
-            if r.moved_to_destination():
-                self._start_interaction(r)
+        if task.task_type == TaskType.RETRIEVE and not robot.has_task_container():
+            # The target is still on its shelf. A blocker the robot picked
+            # off the top of it is dropped back by _plan.
+            self._warehouse.cancel_reservation(0, [task.container])
+        # A store keeps its reserved slot: the container will be stored.
+        # A picked retrieve keeps the slot its container vacated, so the
+        # container can be put back without needing new free space.
 
-    def _get_forbiden_cells(self) -> set[tuple[int, int]]:
-        forbiden_cells = set()
-        for r in self._interacting_robots:
-            forbiden_cells.add(r.pos)
-        for r in self._moving_robots:
-            forbiden_cells.add(r.pos)
-            if r.is_moving():
-                if r._next_pos is None:
-                    raise ValueError("Robot doesn't have next position")
-                forbiden_cells.add(r._next_pos)
-        return forbiden_cells
+        task.cancel(self._tick)
+        self._plan(robot)
+        return True
 
-    def _get_next_pos(self, pos: tuple[int, int], action: Action):
-        """Position is stored as (x, y)"""
+    def _try_extract_robots(self) -> None:
+        for r in sorted(self._robots_to_extract, key=lambda r: r.id):
+            if self._try_extract_robot(r):
+                self._robots_to_extract.discard(r)
+
+    # Movement
+
+    @staticmethod
+    def _get_next_pos(pos: tuple[int, int], action: Action) -> tuple[int, int]:
+        """Position is stored as (x, y), y grows downwards like in training."""
         match action:
             case Action.UP:
-                return (pos[0], pos[1] + 1)
-            case Action.DOWN:
                 return (pos[0], pos[1] - 1)
+            case Action.DOWN:
+                return (pos[0], pos[1] + 1)
             case Action.LEFT:
                 return (pos[0] - 1, pos[1])
             case Action.RIGHT:
                 return (pos[0] + 1, pos[1])
+        return pos
 
-    def _set_next_moves(self):
-        """If robot isn't interacting and finished moving then set it's next position"""
-        forbiden_cells = self._get_forbiden_cells()
-        obs_agents = []
-        for r in self._moving_robots:
-            if not r.is_moving():
-                obs_agents.append(r)
-        observations = self._get_observations(obs_agents)
-        actions: dict[DeliveryRobot, Action] = self._decision_manager.get_actions(
-            observations
+    def _can_move(
+        self,
+        robot: DeliveryRobot,
+        next_pos: tuple[int, int],
+        forbidden_cells: set[tuple[int, int]],
+    ) -> bool:
+        if not self._warehouse.is_walkable(next_pos) or next_pos in forbidden_cells:
+            return False
+        # Robots not heading to an output depot may not enter its zone.
+        in_zone = self._warehouse.is_in_output_depot_zone
+        return (
+            in_zone(robot.destination)
+            or in_zone(robot.pos)
+            or not in_zone(next_pos)
         )
-        items = list(actions.items())
-        random.shuffle(items)
-        for r, a in items:
-            if a == Action.WAIT:
+
+    def _set_next_moves(self, robots: list[DeliveryRobot]) -> None:
+        """Asks the network for an action for every robot and resolves collisions."""
+        if not robots:
+            return
+        self._sync_warehouse()
+        forbidden_cells = self._warehouse.get_all_robot_positions()
+        observations = self._warehouse.get_observations(
+            robots, self._decision_manager.model_config
+        )
+        actions = self._decision_manager.get_actions(observations)
+
+        order = list(robots)
+        self._rng.shuffle(order)
+        for r in order:
+            action = actions.get(r.id, Action.WAIT)
+            if r.is_stuck():
+                action = self._rng.choice(list(Action))
+            r.record_position()
+            if action == Action.WAIT:
                 r.start_waiting()
                 continue
-            next_pos = self._get_next_pos(r.pos, a)
-            if (
-                self._warehouse.is_valid_position(next_pos)
-                and next_pos not in forbiden_cells
-            ):
-                forbiden_cells.add(next_pos)
+            next_pos = self._get_next_pos(r.pos, action)
+            if self._can_move(r, next_pos, forbidden_cells):
+                forbidden_cells.add(next_pos)
                 r.start_next_move(next_pos)
+            else:
+                r.start_waiting()
 
-    def _complete_robot_movements(self):
-        for r in self._moving_robots:
-            if r.is_moving():
-                r.execute_move()
+    # Tick
 
-    def _tick_robots(self):
-        for r in self._moving_robots | self._interacting_robots:
+    def execute_tick(self, tick: int) -> None:
+        self._tick = tick
+        ready: list[DeliveryRobot] = []
+        for r in list(self._active_robots.values()):
             r.execute_tick()
+            if r.is_busy():
+                continue
+            self._finish_action(r)
+            if r.is_active():
+                ready.append(r)
 
-    def execute_tick(self) -> None:
-        self._finish_interactions()
-        self._complete_robot_movements()
-        self._set_next_moves()
-        self._start_interactions()
-        self._tick_robots()
+        self._try_extract_robots()
 
-    def try_deploy_robot(self, task: Task) -> bool:
-        pass
+        deciding: list[DeliveryRobot] = []
+        for r in ready:
+            if self._goal_is_stale(r):
+                self._plan(r)
+            if r.destination is None:
+                r.start_waiting()
+            elif r.pos == r.destination:
+                self._start_interaction(r)
+            else:
+                deciding.append(r)
+
+        self._set_next_moves(deciding)
+        self._sync_warehouse()
+
+    def try_deploy_robot(self, task: Task, tick: int) -> DeliveryRobot | None:
+        if not self._inactive_robots:
+            return None
+        empty_input_positions = self._warehouse.get_empty_input_depot_positions()
+        if not empty_input_positions:
+            return None
+        input_pos = self._rng.choice(sorted(empty_input_positions))
+
+        if task.task_type == TaskType.STORE:
+            target = self._get_available_drop_position(input_pos)
+        else:
+            target = self._warehouse.locate_container(task.container, input_pos)
+        if target is None:
+            return None
+
+        robot = self._inactive_robots.popleft()
+        if task.task_type == TaskType.STORE:
+            robot.activate(input_pos, task, container=task.container)
+            self._warehouse.reserve_slot(target)
+            robot.reserve_drop_pos(target)
+            robot.set_goal(target, GoalType.DROP)
+        else:
+            robot.activate(input_pos, task, container=None)
+            robot.set_goal(target, GoalType.PICK)
+        task.start(robot.id, tick)
+        self._active_robots[robot.id] = robot
+        self._sync_warehouse()
+        return robot
