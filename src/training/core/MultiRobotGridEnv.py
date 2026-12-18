@@ -491,16 +491,7 @@ class MultiRobotGridEnv(gym.Env):
 
     def _get_observations(self) -> dict[int, np.ndarray]:
         observations = {}
-        agent_positions = {agent.pos for agent in self.agents}
-        agent_goal_positions = [
-            agent.goal_pos
-            for agent in self.agents
-            if (
-                agent.goal_pos is not None
-                and manhattan_distance(agent.pos, agent.goal_pos) <= self.view_radius
-            )
-        ]
-        view_grids = self._build_view_grids(agent_positions, agent_goal_positions)
+        view_grids = self._build_view_grids(self.agents)
 
         for agent in self.agents:
             if agent.should_generate_observation():
@@ -551,25 +542,29 @@ class MultiRobotGridEnv(gym.Env):
         goal_vector[1] = dy
         return goal_vector
 
-    def _build_view_grids(
-        self,
-        agent_positions: set[tuple[int, int]],
-        agent_goal_positions: list[tuple[int, int]],
-    ) -> np.ndarray:
+    def _build_view_grids(self, agents: set[DeliveryRobot]) -> np.ndarray:
         """
-        Stamp every agent position and every agent goal onto the padded scratch
-        grids once per step, so each observation window is a plain array slice
-        instead of a per-agent set intersection.
+        Stamp every agent position and every nearby agent goal onto the padded
+        scratch grids once per step, so each observation window is a plain
+        array slice instead of a per-agent set intersection.
         """
         pad = self.view_radius
         grids = self._view_grids
         grids.fill(0)
 
-        if agent_positions:
-            coords = np.array(list(agent_positions), dtype=np.intp)
+        positions = [agent.pos for agent in agents]
+        if positions:
+            coords = np.array(positions, dtype=np.intp)
             grids[0, coords[:, 0] + pad, coords[:, 1] + pad] = 1
-        if agent_goal_positions:
-            coords = np.array(agent_goal_positions, dtype=np.intp)
+
+        goals = [
+            agent.goal_pos
+            for agent in agents
+            if agent.goal_pos is not None
+            and manhattan_distance(agent.pos, agent.goal_pos) <= self.view_radius
+        ]
+        if goals:
+            coords = np.array(goals, dtype=np.intp)
             grids[1, coords[:, 0] + pad, coords[:, 1] + pad] = 1
 
         return grids
