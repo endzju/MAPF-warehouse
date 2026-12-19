@@ -3,7 +3,7 @@ import json
 import pytest
 from helpers import assert_invariants, no_active_robots, run_until
 
-from utils.enums import OrderStatus, SimulationStatus
+from utils.enums import OrderStatus, RobotStatus, SimulationStatus
 from warehouse.container import Container
 
 
@@ -66,6 +66,170 @@ def test_metrics_count_completed_tasks(small_sim):
     assert metrics["orders"][OrderStatus.COMPLETED] == 1
     assert metrics["avg_task_time"] > 0
     assert metrics["tasks_per_minute"] > 0
+    assert metrics["efficiency"] is not None
+    assert 0 < metrics["efficiency"] <= 1
+
+
+def test_efficiency_is_manhattan_time_over_move_and_wait_time(small_sim):
+    # C sits on top at (3, 4). A greedy retrieve walks the manhattan path
+    # from (0, 0) to (3, 4) and then to (7, 7), with no waits.
+    assert small_sim.get_state()["metrics"]["efficiency"] is None
+    order_id = small_sim.queue_order([], [Container(3, "C")])
+    run_until(
+        small_sim,
+        lambda: small_sim.get_order_info(order_id).order_status
+        == OrderStatus.COMPLETED,
+    )
+    run_until(small_sim, no_active_robots(small_sim))
+    assert small_sim.get_state()["metrics"]["efficiency"] == 1
+
+
+def test_request_stop_extracts_robots_then_stops(small_sim):
+    small_sim.set_order_generation(True, orders_per_minute=600)
+    small_sim.queue_order([], [Container(3, "C")])
+    small_sim.start()
+    run_until(small_sim, lambda: small_sim.robot_manager.get_active_robots())
+
+    small_sim.request_stop()
+    assert small_sim.status == SimulationStatus.STOPPING
+    small_sim.pause()
+    small_sim.start()
+    small_sim.resume()
+    assert small_sim.status == SimulationStatus.STOPPING
+    tick = small_sim.tick
+    small_sim.advance(3)
+    assert small_sim.tick == tick + 3
+    open_orders = [
+        info
+        for info in small_sim.order_manager.get_all_order_infos()
+        if info.order_status in (OrderStatus.QUEUED, OrderStatus.IN_PROGRESS)
+    ]
+    assert open_orders == []
+    order_count = len(small_sim.order_manager.get_all_orders())
+
+    run_until(small_sim, lambda: small_sim.status == SimulationStatus.STOPPED)
+    assert small_sim.robot_manager.get_active_robots() == []
+    small_sim.advance(30)
+    assert len(small_sim.order_manager.get_all_orders()) == order_count
+
+
+def test_manual_robot_walks_to_a_cell_then_picks_and_drops(small_sim):
+    small_sim.queue_order([], [Container(3, "C")])
+    small_sim.step(1)
+    (robot,) = small_sim.robot_manager.get_active_robots()
+    assert small_sim.set_robot_manual(robot.id, True)
+    run_until(small_sim, lambda: robot.status != RobotStatus.ENTERING)
+    assert small_sim.set_robot_target(robot.id, (1, 0))
+    run_until(
+        small_sim,
+        lambda: robot.pos == (1, 0) and small_sim.robot_steer(robot.id)["arrived"],
+    )
+    assert small_sim.warehouse.locate_container(Container(3, "C")) == (3, 4)
+    assert small_sim.robot_steer(robot.id)["can_pick"] is False
+
+    assert small_sim.set_robot_target(robot.id, (3, 4))
+    run_until(
+        small_sim,
+        lambda: robot.pos == (3, 4) and small_sim.robot_steer(robot.id)["arrived"],
+    )
+    assert small_sim.manual_pick(robot.id)
+    run_until(small_sim, robot.has_container)
+    assert small_sim.set_robot_target(robot.id, (2, 4))
+    run_until(
+        small_sim,
+        lambda: robot.pos == (2, 4) and small_sim.robot_steer(robot.id)["can_drop"],
+    )
+    assert small_sim.manual_drop(robot.id)
+    run_until(small_sim, lambda: not robot.has_container())
+    assert small_sim.warehouse.locate_container(Container(3, "C")) == (2, 4)
+
+    assert small_sim.set_robot_manual(robot.id, False)
+    assert small_sim.robot_steer(robot.id)["manual"] is False
+
+
+def test_clicking_another_robot_returns_the_previous_one_to_auto(small_sim):
+    from web.steering import steer_click
+
+    small_sim.queue_order([], [Container(3, "C")])
+    small_sim.step(1)
+    (robot,) = small_sim.robot_manager.get_active_robots()
+    assert small_sim.set_robot_manual(robot.id, True)
+
+    selected = steer_click(
+        small_sim,
+        "warehouse-graph",
+        {"points": [{"customdata": robot.id + 1}]},
+        robot.id,
+    )
+    assert selected == robot.id + 1
+    assert small_sim.robot_steer(robot.id)["manual"] is False
+
+    selected = steer_click(
+        small_sim,
+        "warehouse-graph",
+        {"points": [{"customdata": [1, 0]}]},
+        robot.id,
+    )
+    assert selected == robot.id
+    small_sim.set_robot_manual(robot.id, True)
+    steer_click(
+        small_sim,
+        "warehouse-graph",
+        {"points": [{"customdata": [1, 0]}]},
+        robot.id,
+    )
+    assert small_sim.robot_steer(robot.id)["target"] == [1, 0]
+
+
+def test_exited_robot_comes_back_as_a_new_visit(small_sim):
+    small_sim.queue_order([Container(10, "N0")], [])
+    small_sim.step(1)
+    robot = small_sim.robot_manager.get_active_robots()[0]
+    visit = small_sim.robot_steer(robot.id)["visit"]
+    run_until(small_sim, no_active_robots(small_sim))
+    assert small_sim.robot_steer(robot.id) is None
+
+    robots = small_sim.robot_manager._inactive_robots
+    robots.remove(robot)
+    robots.appendleft(robot)
+    small_sim.queue_order([Container(11, "N1")], [])
+    small_sim.step(1)
+    assert small_sim.robot_steer(robot.id)["visit"] == visit + 1
+
+
+def test_stop_does_not_trap_a_robot_next_to_the_exit(small_sim):
+    small_sim.queue_order([], [Container(3, "C")])
+    small_sim.start()
+
+    def in_exit_pocket() -> bool:
+        for robot in small_sim.robot_manager.get_active_robots():
+            cell = robot.next_pos if robot.next_pos is not None else robot.pos
+            if cell is None or not robot.has_container():
+                continue
+            if not small_sim.warehouse.is_in_output_depot_zone(cell):
+                continue
+            exits = False
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (cell[0] + dx, cell[1] + dy)
+                if small_sim.warehouse.is_walkable(nxt) and not (
+                    small_sim.warehouse.is_in_output_depot_zone(nxt)
+                ):
+                    exits = True
+            if not exits:
+                return True
+        return False
+
+    run_until(small_sim, in_exit_pocket)
+    small_sim.request_stop()
+    run_until(small_sim, no_active_robots(small_sim))
+    assert small_sim.status == SimulationStatus.STOPPED
+
+
+def test_request_stop_with_no_robots_stops_immediately(small_sim):
+    small_sim.start()
+    small_sim.request_stop()
+    assert small_sim.status == SimulationStatus.STOPPED
+    assert small_sim.robot_manager.get_active_robots() == []
 
 
 def test_reset_restores_initial_state(small_sim):

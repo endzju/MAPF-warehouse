@@ -211,25 +211,28 @@ class DeliveryRobot:
             return False
         return len(set(self._position_history)) <= 2
 
-    def get_display_pos(self) -> tuple[float, float] | None:
-        """Interpolated position for smooth rendering of moves."""
+    def get_display_pos(self, tick_fraction: float = 0.0) -> tuple[float, float] | None:
+        """Interpolated position. tick_fraction is how far the next tick is."""
         if self._pos is None:
             return None
         if self._next_pos is None or self._status != RobotStatus.MOVING:
             return float(self._pos[0]), float(self._pos[1])
-        p = self.action_progress
+        progress = self.action_progress
+        if self._busy_ticks > 0 and self._action_ticks > 0:
+            progress += min(1.0, max(0.0, tick_fraction)) / self._action_ticks
+            progress = min(1.0, progress)
         return (
-            self._pos[0] + (self._next_pos[0] - self._pos[0]) * p,
-            self._pos[1] + (self._next_pos[1] - self._pos[1]) * p,
+            self._pos[0] + (self._next_pos[0] - self._pos[0]) * progress,
+            self._pos[1] + (self._next_pos[1] - self._pos[1]) * progress,
         )
 
-    def to_dict(self) -> dict:
+    def to_dict(self, tick_fraction: float = 0.0) -> dict:
         return {
             "id": self._id,
             "status": self._status,
             "pos": self._pos,
             "next_pos": self._next_pos,
-            "display_pos": self.get_display_pos(),
+            "display_pos": self.get_display_pos(tick_fraction),
             "action_progress": self.action_progress,
             "destination": self._destination,
             "goal_type": self._goal_type,

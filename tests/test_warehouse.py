@@ -4,7 +4,7 @@ from helpers import INPUT_DEPOT, OUTPUT_DEPOT, GreedyDecisionManager
 
 from orders.task import Task
 from robots.delivery_robot import DeliveryRobot
-from utils.enums import TaskType
+from utils.enums import GoalType, TaskType
 from warehouse.container import Container
 from warehouse.warehouse import OUTPUT_DEPOT_ZONE_RADIUS, Warehouse
 
@@ -160,6 +160,7 @@ def test_output_zone_is_obstacle_unless_heading_there(warehouse, model_config):
     center = model_config.view_size // 2
     passing = make_robot(0, (4, 4), (0, 0))
     leaving = make_robot(1, (4, 3), OUTPUT_DEPOT)
+    leaving.set_goal(OUTPUT_DEPOT, GoalType.LEAVE)
     warehouse.sync_robots([passing, leaving])
     obs = warehouse.get_observations([passing, leaving], model_config)
 

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from utils.distance import closest_position, manhattan_distance
+from utils.enums import GoalType
 from warehouse.container import Container
 from warehouse.warehouse_map import WarehouseMap
 
@@ -322,8 +323,15 @@ class Warehouse:
         view[0] = self._get_padded_obstacle_grid(radius)[
             rx : rx + window, ry : ry + window
         ]
-        if not self.is_in_output_depot_zone(robot.destination):
+        # A robot already in the zone has to see the cells around it, or it
+        # cannot walk back out after its goal changes.
+        if (
+            robot.goal_type != GoalType.LEAVE
+            and not self.is_in_output_depot_zone(robot.pos)
+        ):
             for zone_x, zone_y in self._output_depot_zone:
+                if (zone_x, zone_y) == robot.destination:
+                    continue
                 zdx = zone_x - rx
                 zdy = zone_y - ry
                 if -radius <= zdx <= radius and -radius <= zdy <= radius:

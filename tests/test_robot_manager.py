@@ -4,7 +4,14 @@ from helpers import OUTPUT_DEPOT, no_active_robots, run_until
 from orders.task import Task
 from robots.delivery_robot import DeliveryRobot
 from robots.robot_manager import RobotManager
-from utils.enums import Action, OrderStatus, PlacementStrategy, TaskStatus, TaskType
+from utils.enums import (
+    Action,
+    GoalType,
+    OrderStatus,
+    PlacementStrategy,
+    TaskStatus,
+    TaskType,
+)
 from warehouse.container import Container
 
 A, B, C = Container(1, "A"), Container(2, "B"), Container(3, "C")
@@ -39,18 +46,30 @@ def test_actions_match_training_directions(action, expected):
     assert RobotManager._get_next_pos((3, 3), action) == expected
 
 
-def test_robots_enter_output_zone_only_when_heading_there(small_sim):
+def test_robots_enter_output_zone_only_when_leaving(small_sim):
     rm = small_sim.robot_manager
     robot = DeliveryRobot(0)
     robot.activate((4, 5), Task(1, A, TaskType.RETRIEVE), None)
 
-    robot.set_goal((0, 0), goal_type=None)
+    robot.set_goal((0, 0), GoalType.PICK)
     assert not rm._can_move(robot, (5, 5), set())
     assert rm._can_move(robot, (3, 5), set())
     assert not rm._can_move(robot, (3, 5), {(3, 5)})
 
-    robot.set_goal(OUTPUT_DEPOT, goal_type=None)
+    # A shelf in the exit area is allowed. The depot next to it is not.
+    robot.set_goal((5, 5), GoalType.DROP)
     assert rm._can_move(robot, (5, 5), set())
+    assert not rm._can_move(robot, (6, 5), set())
+
+    robot.set_goal(OUTPUT_DEPOT, GoalType.LEAVE)
+    assert rm._can_move(robot, (5, 5), set())
+
+    # Stopped while already next to the depot: the goal is no longer to
+    # leave, and every neighbor is still in the exit area.
+    robot.deactivate()
+    robot.activate((6, 6), Task(1, A, TaskType.RETRIEVE), A)
+    robot.set_goal((2, 4), GoalType.DROP)
+    assert rm._can_move(robot, (6, 7), set())
 
 
 def test_store_order(small_sim):

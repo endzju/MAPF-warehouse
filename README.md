@@ -5,6 +5,13 @@ How to run simulation?
 uv run python -m main
 ```
 
+How to run the website?
+```bash
+uv run python -m web.app
+```
+
+Then open http://127.0.0.1:8050/ in a browser.
+
 How to train models?
 
 Configure models, view sizes and number of robots in `src.utils.experiment_runner.py`

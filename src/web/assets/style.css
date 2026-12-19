@@ -1,0 +1,372 @@
+:root {
+    --bg: #f7f5f0;
+    --ink: #1c1f24;
+    --muted: #5c615c;
+    --line: #e4dfd4;
+    --panel: #fffcf7;
+    --accent: #1f6b4a;
+    --active: #1f6b4a;
+    --paused: #a16207;
+    --stopped: #5c615c;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI", sans-serif;
+}
+
+.navbar {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    height: 56px;
+    padding: 0 20px;
+    background: #1c1f24;
+}
+
+.brand {
+    color: #fffcf7;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.nav-links {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+}
+
+.nav-links a {
+    color: #d9d4ca;
+    text-decoration: none;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.nav-links a.active {
+    color: #fffcf7;
+    background: #343a40;
+}
+
+.page {
+    min-height: calc(100vh - 56px);
+}
+
+.sim-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    height: calc(100vh - 56px);
+}
+
+.warehouse-pane {
+    min-width: 0;
+    height: 100%;
+    padding: 12px;
+}
+
+.side-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 12px 12px 0;
+    overflow: auto;
+}
+
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+}
+
+.panel h2 {
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.stat + .stat {
+    margin-top: 14px;
+}
+
+.stat-value {
+    font-size: 28px;
+    font-weight: 650;
+    line-height: 1.1;
+}
+
+.stat-label {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.status-badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 650;
+    color: #fffcf7;
+    background: var(--stopped);
+}
+
+.status-badge.active {
+    background: var(--active);
+}
+
+.status-badge.paused {
+    background: var(--paused);
+}
+
+.status-badge.stopping {
+    background: #9a3412;
+}
+
+.sim-time {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.buttons button {
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 0;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    color: #fffcf7;
+    cursor: pointer;
+}
+
+.buttons button.start {
+    background: #1f6b4a;
+}
+
+.buttons button.stop {
+    background: #b42318;
+}
+
+.buttons button.confirm {
+    background: #9a3412;
+}
+
+.buttons button.pause {
+    background: #a16207;
+}
+
+.buttons button.resume {
+    background: #1d4e89;
+}
+
+.buttons button:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.buttons button:disabled {
+    background: #d9d3c7;
+    color: #8a847a;
+    cursor: not-allowed;
+}
+
+.note {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.steer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.steer-head h2 {
+    margin: 0;
+}
+
+.steer-clear {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: #b42318;
+    color: #fffcf7;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.steer-clear:disabled {
+    background: #d9d3c7;
+    color: #8a847a;
+    cursor: not-allowed;
+}
+
+.steer-empty {
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 14px;
+}
+
+.steer-controls {
+    margin-top: 12px;
+}
+
+.steer-summary,
+.steer-target {
+    font-size: 14px;
+}
+
+.steer-target {
+    margin-top: 6px;
+    color: var(--muted);
+}
+
+.steer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.steer-actions button,
+.steer-controls > button {
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 0;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    color: #fffcf7;
+    cursor: pointer;
+}
+
+.steer-controls > button {
+    margin-top: 10px;
+    width: 100%;
+}
+
+.steer-controls > button.auto,
+.steer-actions button.pick {
+    background: #1f6b4a;
+}
+
+.steer-controls > button.manual {
+    background: #1d4e89;
+}
+
+.steer-actions button.drop {
+    background: #a16207;
+}
+
+.steer-actions button:disabled,
+.steer-controls > button:disabled {
+    background: #d9d3c7;
+    color: #8a847a;
+    cursor: not-allowed;
+}
+
+.config-page {
+    max-width: 720px;
+    padding: 16px;
+}
+
+.config-page h3 {
+    margin: 18px 0 8px;
+    font-size: 14px;
+}
+
+.config-label {
+    display: block;
+    margin: 10px 0 4px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.config-input {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font: inherit;
+    background: #fff;
+}
+
+.config-input:disabled {
+    background: #eeeae2;
+    color: #8a847a;
+}
+
+.config-pair,
+.config-times {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 12px;
+}
+
+.config-times .note {
+    grid-column: 1 / -1;
+}
+
+.config-lock {
+    margin: 12px 0 0;
+    color: #9a3412;
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.config-save {
+    margin-top: 18px;
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 18px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    color: #fffcf7;
+    background: #1f6b4a;
+    cursor: pointer;
+}
+
+.config-save:disabled {
+    background: #d9d3c7;
+    color: #8a847a;
+    cursor: not-allowed;
+}
+
+.config-message {
+    margin: 10px 0 0;
+    font-size: 14px;
+}
+
+.config-message.saved {
+    color: var(--accent);
+}
+
+.config-message.error {
+    color: #b42318;
+}

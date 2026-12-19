@@ -57,6 +57,14 @@ class ConfigManager:
         self._data[key] = value
         self._save()
 
+    def update(self, values: dict[str, object]) -> None:
+        """Replaces several keys and writes config.json once."""
+        unknown = set(values) - self.data_keys
+        if unknown:
+            raise KeyError(f"Unknown config keys: {unknown}")
+        self._data.update(values)
+        self._save()
+
     def as_dict(self) -> dict[str, object]:
         return dict(self._data)
 

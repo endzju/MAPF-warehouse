@@ -36,6 +36,16 @@ def test_unknown_keys_are_rejected(tmp_path):
         config.set("TYPO_KEY", 1)
 
 
+def test_update_saves_several_keys_once(tmp_path):
+    path = tmp_path / "config.json"
+    config = ConfigManager(path)
+    config.update({"MAX_ROBOTS": 4, "MOVE_TIME": 0.8})
+    saved = json.loads(path.read_text())
+    assert saved["MAX_ROBOTS"] == 4
+    assert saved["MOVE_TIME"] == 0.8
+    assert config.max_robots == 4
+
+
 def test_set_saves_and_reload_reads_file(tmp_path):
     path = tmp_path / "config.json"
     config = ConfigManager(path)

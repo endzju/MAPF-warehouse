@@ -68,6 +68,7 @@ class SimulationStatus(StrEnum):
     STOPPED = "STOPPED"
     ACTIVE = "ACTIVE"
     PAUSED = "PAUSED"
+    STOPPING = "STOPPING"
 
 
 class OperationType(StrEnum):
