@@ -1,5 +1,5 @@
 import dash
-from dash import Input, Output, State, callback, ctx, dcc, html, no_update
+from dash import Input, Output, State, callback, dcc, html, no_update
 
 from simulation.config_manager import config_manager
 from utils.enums import PlacementStrategy
@@ -9,6 +9,7 @@ from web.config_form import (
     network_files,
     network_folders,
     save_form,
+    warehouse_choice_name,
     warehouse_choices,
 )
 
@@ -33,8 +34,10 @@ def layout(**_query):
     config_manager.reload()
     locked = config_locked()
     data = config_manager.as_dict()
-    warehouse = str(data["WAREHOUSE_PATH"])
+    warehouse = warehouse_choice_name(str(data["WAREHOUSE_PATH"]))
     maps = warehouse_choices()
+    if warehouse and warehouse not in maps:
+        maps = [warehouse, *maps]
     folders = network_folders()
     folder = str(data["NEURAL_NETWORK_FOLDER"])
     files = network_files(folder)
@@ -66,32 +69,6 @@ def layout(**_query):
                         id="cfg-warehouse-choice",
                         options=maps,
                         value=warehouse if warehouse in maps else None,
-                        clearable=False,
-                        disabled=locked,
-                    ),
-                    _label("Warehouse path"),
-                    dcc.Input(
-                        id="cfg-warehouse-path",
-                        type="text",
-                        value=warehouse,
-                        disabled=locked,
-                        debounce=False,
-                        className="config-input",
-                    ),
-                    html.H3("Network"),
-                    _label("Network folder on the server"),
-                    dcc.Dropdown(
-                        id="cfg-network-folder",
-                        options=folders,
-                        value=folder if folder in folders else None,
-                        clearable=False,
-                        disabled=locked,
-                    ),
-                    _label("Network file on the server"),
-                    dcc.Dropdown(
-                        id="cfg-network-file",
-                        options=files,
-                        value=network_file if network_file in files else None,
                         clearable=False,
                         disabled=locked,
                     ),
@@ -129,6 +106,23 @@ def layout(**_query):
                                 ]
                             ),
                         ],
+                    ),
+                    html.H3("Network"),
+                    _label("Network folder on the server"),
+                    dcc.Dropdown(
+                        id="cfg-network-folder",
+                        options=folders,
+                        value=folder if folder in folders else None,
+                        clearable=False,
+                        disabled=locked,
+                    ),
+                    _label("Network file on the server"),
+                    dcc.Dropdown(
+                        id="cfg-network-file",
+                        options=files,
+                        value=network_file if network_file in files else None,
+                        clearable=False,
+                        disabled=locked,
                     ),
                     html.H3("Timing"),
                     html.P("all durations are in seconds", className="note"),
@@ -175,7 +169,6 @@ def _label(text: str):
 
 _LOCKABLE = (
     "cfg-warehouse-choice",
-    "cfg-warehouse-path",
     "cfg-network-folder",
     "cfg-network-file",
     "cfg-max-robots",
@@ -208,16 +201,6 @@ def refresh_lock(_n, was_locked):
 
 
 @callback(
-    Output("cfg-warehouse-path", "value"),
-    Input("cfg-warehouse-choice", "value"),
-)
-def fill_warehouse_path(choice):
-    if not choice or ctx.triggered_id != "cfg-warehouse-choice":
-        return no_update
-    return choice
-
-
-@callback(
     Output("cfg-network-file", "options"),
     Output("cfg-network-file", "value"),
     Input("cfg-network-folder", "value"),
@@ -234,7 +217,7 @@ def fill_network_files(folder, current):
     Output("cfg-message", "children"),
     Output("cfg-message", "className"),
     Input("cfg-save", "n_clicks"),
-    State("cfg-warehouse-path", "value"),
+    State("cfg-warehouse-choice", "value"),
     State("cfg-network-folder", "value"),
     State("cfg-network-file", "value"),
     State("cfg-max-robots", "value"),

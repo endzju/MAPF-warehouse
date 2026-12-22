@@ -32,7 +32,8 @@ def _current_form() -> dict:
 
 
 def test_server_disk_lists_warehouse_and_network_files():
-    assert "maps/warehouse_20x20.json" in warehouse_choices()
+    assert "warehouse_20x20.json" in warehouse_choices()
+    assert all("/" not in name and "\\" not in name for name in warehouse_choices())
     folders = network_folders()
     assert config_manager.neural_network_folder in folders
     assert config_manager.neural_network_file in network_files(
@@ -43,6 +44,13 @@ def test_server_disk_lists_warehouse_and_network_files():
 def test_parse_form_accepts_the_saved_config():
     parsed = parse_form(_current_form())
     assert parsed["WAREHOUSE_PATH"] == "maps/warehouse_20x20.json"
+
+
+def test_parse_form_accepts_a_map_file_name():
+    values = _current_form()
+    values["warehouse_path"] = "warehouse_20x20.json"
+    parsed = parse_form(values)
+    assert parsed["WAREHOUSE_PATH"] == "maps/warehouse_20x20.json"
     assert parsed["MAX_ROBOTS"] == config_manager.max_robots
     assert "TICK_TIME" not in parsed
     assert "TRAINING_GRID_SIZE" not in parsed
@@ -50,7 +58,7 @@ def test_parse_form_accepts_the_saved_config():
 
 def test_parse_form_rejects_a_missing_server_file():
     values = _current_form()
-    values["warehouse_path"] = "maps/missing.json"
+    values["warehouse_path"] = "missing.json"
     with pytest.raises(ValueError, match="not found on the server"):
         parse_form(values)
 

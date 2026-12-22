@@ -34,15 +34,21 @@ def lock_message() -> str:
     return "Stop the simulation before changing configuration."
 
 
+def maps_dir() -> Path:
+    return config_manager.config_path.parent / "maps"
+
+
 def warehouse_choices() -> list[str]:
-    """JSON maps found next to config.json on the server."""
-    root = config_manager.config_path.parent
-    choices = []
-    for path in sorted(root.rglob("*.json")):
-        if path.resolve() == config_manager.config_path.resolve():
-            continue
-        choices.append(path.relative_to(root).as_posix())
-    return choices
+    """JSON map file names in the maps folder on the server."""
+    directory = maps_dir()
+    if not directory.is_dir():
+        return []
+    return sorted(path.name for path in directory.glob("*.json"))
+
+
+def warehouse_choice_name(value: str) -> str:
+    """File name shown in the configuration dropdown."""
+    return Path(str(value or "")).name
 
 
 def network_folders() -> list[str]:
@@ -62,9 +68,13 @@ def network_files(folder: str | None) -> list[str]:
 
 def resolved_warehouse_path(value: str) -> Path:
     path = Path(value)
-    if not path.is_absolute():
-        path = config_manager.config_path.parent / path
-    return path
+    if path.is_absolute():
+        return path
+    root = config_manager.config_path.parent
+    direct = root / path
+    if direct.is_file():
+        return direct
+    return maps_dir() / path.name
 
 
 def stored_warehouse_path(path: Path) -> str:

@@ -9,7 +9,9 @@ OUTPUT_DEPOT = "#b42318"
 STORAGE_FILL = "#f7f4ee"
 STORAGE_BORDER = "#8f897c"
 STORAGE_TEXT = "#243028"
-GRID = "#e4dfd4"
+FILL_GREEN = (46, 160, 67)
+FILL_YELLOW = (230, 184, 32)
+FILL_RED = (214, 69, 61)
 SELECTED_RING = "#111111"
 SELECTED_HALO = "#f5c400"
 
@@ -146,14 +148,92 @@ def _storage_count(cell: dict) -> int:
     return len(cell["containers"])
 
 
+def _fill_color(ratio: float) -> str:
+    """Green at empty-to-low, yellow at half, red when full."""
+    ratio = min(1.0, max(0.0, ratio))
+    if ratio <= 0.5:
+        start, end, t = FILL_GREEN, FILL_YELLOW, ratio / 0.5
+    else:
+        start, end, t = FILL_YELLOW, FILL_RED, (ratio - 0.5) / 0.5
+    rgb = tuple(round(a + (b - a) * t) for a, b in zip(start, end))
+    return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
+
+
+def _storage_overlay(layout: dict, state: dict) -> dict:
+    """One image of storage fills and capacity labels, above the heatmap."""
+    width, height = layout["width"], layout["height"]
+    labels = storage_labels(layout, state)
+    capacity = {
+        tuple(cell["pos"]): cell["max_capacity"] for cell in layout["storage_cells"]
+    }
+    fill = {
+        tuple(cell["pos"]): _storage_count(cell) for cell in state["storage_cells"]
+    }
+    key = ("storage", width, height, tuple(tuple(row) for row in labels))
+    cached = _ICON_CACHE.get(key)
+    if cached is None:
+        parts = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" '
+            f'viewBox="0 0 {width} {height}">'
+        ]
+        inset = 0.04
+        inner = 1 - 2 * inset
+        for y in range(height):
+            for x in range(width):
+                text = labels[y][x]
+                if not text:
+                    continue
+                left = x + inset
+                top = y + inset
+                parts.append(
+                    f'<rect x="{left:.3f}" y="{top:.3f}" width="{inner:.3f}" '
+                    f'height="{inner:.3f}" fill="{STORAGE_FILL}"/>'
+                )
+                max_capacity = capacity.get((x, y), 0)
+                count = fill.get((x, y), 0)
+                ratio = 0.0 if max_capacity <= 0 else count / max_capacity
+                ratio = min(1.0, max(0.0, ratio))
+                if ratio > 0:
+                    fill_h = inner * ratio
+                    parts.append(
+                        f'<rect x="{left:.3f}" y="{top + inner - fill_h:.3f}" '
+                        f'width="{inner:.3f}" height="{fill_h:.3f}" '
+                        f'fill="{_fill_color(ratio)}"/>'
+                    )
+                parts.append(
+                    f'<text x="{x + 0.5:.3f}" y="{y + 0.54:.3f}" '
+                    f'text-anchor="middle" dominant-baseline="middle" '
+                    f'font-family="Segoe UI, sans-serif" font-size="0.30" '
+                    f'fill="{STORAGE_TEXT}" stroke="{STORAGE_FILL}" '
+                    f'stroke-width="0.045" paint-order="stroke">{text}</text>'
+                )
+        parts.append("</svg>")
+        cached = _svg_uri("".join(parts))
+        _ICON_CACHE[key] = cached
+    return dict(
+        source=cached,
+        xref="x",
+        yref="y",
+        x=-0.5,
+        y=-0.5,
+        sizex=width,
+        sizey=height,
+        xanchor="left",
+        yanchor="top",
+        layer="above",
+        sizing="stretch",
+    )
+
+
 def moving_parts(
     layout: dict, state: dict, selected_id: int | None = None
 ) -> tuple[dict, list[dict], list[dict]]:
     """Robot markers, icons, and the selection or target outlines."""
-    images = [
+    images = [_storage_overlay(layout, state)]
+    images.extend(
         _image(_depot_icon("input"), x, y, 0.78)
         for x, y in (tuple(pos) for pos in layout["input_depots"])
-    ]
+    )
     images.extend(
         _image(_depot_icon("output"), x, y, 0.78)
         for x, y in (tuple(pos) for pos in layout["output_depots"])
@@ -255,10 +335,11 @@ def build_figure(
     axis = {
         "autorange": False,
         "dtick": 1,
-        "showgrid": True,
-        "gridcolor": GRID,
+        "showgrid": False,
         "zeroline": False,
         "showticklabels": False,
+        "ticks": "",
+        "showline": False,
         "constrain": "domain",
         "fixedrange": True,
     }
@@ -269,7 +350,7 @@ def build_figure(
                 "z": grid,
                 "x": list(range(width)),
                 "y": list(range(height)),
-                "text": labels,
+                "text": [["" for _ in row] for row in labels],
                 "texttemplate": "%{text}",
                 "textfont": {"size": 9, "color": STORAGE_TEXT},
                 "colorscale": _discrete_scale(colors),

@@ -40,6 +40,10 @@ def decision_manager() -> DecisionManager:
 
 
 @pytest.fixture
-def sim(decision_manager) -> SimulationManager:
-    """Simulation on the configured map, driven by the configured network."""
+def sim(decision_manager, tmp_path, use_map) -> SimulationManager:
+    """Simulation on a copy of the configured map, driven by the network."""
+    source = config_manager.warehouse_path
+    copy = tmp_path / source.name
+    copy.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    use_map(copy)
     return SimulationManager(seed=0, decision_manager=decision_manager)

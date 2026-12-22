@@ -28,6 +28,7 @@ class Warehouse:
         self._available_free_spaces: int = 0
         self._padded_obstacle_grids: dict[int, np.ndarray] = {}
         self._output_depot_zone: set[tuple[int, int]] = set()
+        self._map_path: Path | None = None
 
     @property
     def width(self) -> int:
@@ -43,7 +44,8 @@ class Warehouse:
 
     def load_map(self, map_path: str | Path) -> None:
         self.__init__()
-        self._warehouse_map.load(map_path)
+        self._map_path = Path(map_path)
+        self._warehouse_map.load(self._map_path)
         self._available_free_spaces = (
             self._warehouse_map.get_num_available_free_spaces()
         )
@@ -113,10 +115,18 @@ class Warehouse:
     # Storage cells
 
     def pop_container(self, pos: tuple[int, int]) -> Container:
-        return self._warehouse_map.get_storage_cell(pos).pop_container()
+        container = self._warehouse_map.get_storage_cell(pos).pop_container()
+        self._persist_map()
+        return container
 
     def push_container(self, pos: tuple[int, int], container: Container) -> None:
         self._warehouse_map.get_storage_cell(pos).push_container(container)
+        self._persist_map()
+
+    def _persist_map(self) -> None:
+        """Writes the current containers back to the loaded warehouse file."""
+        if self._map_path is not None:
+            self.save_map(self._map_path)
 
     def reserve_slot(self, pos: tuple[int, int]) -> None:
         self._warehouse_map.get_storage_cell(pos).reserve_slot()

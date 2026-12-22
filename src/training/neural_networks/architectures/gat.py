@@ -34,16 +34,12 @@ class GraphAttentionHead(nn.Module):
 
         # Attention scores between every pair of agents
         score_src = (query * self.attention_src).sum(dim=-1).unsqueeze(-1)  # [B, A, 1]
-
         score_dst = (key * self.attention_dst).sum(dim=-1).unsqueeze(-2)  # [B, 1, A]
-
         scores = self.activation(score_src + score_dst)
-
         attention = torch.softmax(scores, dim=-1)
 
         # Weighted aggregation of all agents
         output = torch.matmul(attention, value)  # [B, A, H]
-
         return output
 
 
@@ -112,7 +108,9 @@ class GAT(BaseModel):
 
         return nn.Sequential(*layers)
 
-    def forward(self, views_tensor, additional_input_tensor):
+    def forward(
+        self, views_tensor: torch.Tensor, additional_input_tensor: torch.Tensor
+    ):
         """
         views:             [B, A, C, H, W]
         additional_input:  [B, A, F]

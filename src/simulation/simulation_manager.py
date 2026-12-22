@@ -1,6 +1,7 @@
 import random
 import threading
 import time
+from collections import Counter
 
 from orders.order_generator import RandomOrderGenerator
 from orders.order_manager import IncomingOrder, OrderInfo, OrderManager
@@ -8,7 +9,7 @@ from orders.task_manager import TaskManager
 from robots.decision_manager import DecisionManager
 from robots.robot_manager import RobotManager
 from simulation.config_manager import config_manager
-from utils.enums import OrderStatus, SimulationStatus, TaskStatus
+from utils.enums import OrderStatus, SimulationStatus, TaskStatus, TaskType
 from warehouse.container import Container
 from warehouse.warehouse import Warehouse
 
@@ -45,6 +46,7 @@ class SimulationManager:
         self._order_generator: RandomOrderGenerator | None = None
         self._stopping = False
         self._layout: dict | None = None
+        self._stats_tick = 0
 
     def reset(self, seed: int | None = None) -> None:
         """Reloads the warehouse map, robots, and configured network.
@@ -111,6 +113,7 @@ class SimulationManager:
         with self._lock:
             self._stopping = False
             self._status = SimulationStatus.STOPPED
+            self._reset_stats()
 
     def request_stop(self) -> None:
         """Cancels every open order and extracts every robot.
@@ -149,6 +152,7 @@ class SimulationManager:
         if self._stopping and not self._robot_manager.get_active_robots():
             self._stopping = False
             self._status = SimulationStatus.STOPPED
+            self._reset_stats()
 
     def step(self, num_ticks: int = 1) -> None:
         """Executes ticks regardless of status (manual stepping)."""
@@ -225,6 +229,43 @@ class SimulationManager:
         with self._lock:
             return self._order_manager.get_order_info(order_id)
 
+    def get_orders_view(self) -> list[dict]:
+        """Orders for the Orders page, oldest first."""
+        with self._lock:
+            views = []
+            for order in self._order_manager.get_all_orders():
+                info = self._order_manager.get_order_info(order.id)
+                entering = [
+                    _container_label(task)
+                    for task in order.tasks
+                    if task.task_type == TaskType.STORE
+                ]
+                exiting = [
+                    _container_label(task)
+                    for task in order.tasks
+                    if task.task_type == TaskType.RETRIEVE
+                ]
+                views.append(
+                    {
+                        "order_id": order.id,
+                        "entering": len(entering),
+                        "exiting": len(exiting),
+                        "entering_labels": entering,
+                        "exiting_labels": exiting,
+                        "num_completed": info.num_completed,
+                        "num_total": info.num_total,
+                        "status": info.order_status,
+                        "can_cancel": info.order_status
+                        in (OrderStatus.QUEUED, OrderStatus.IN_PROGRESS),
+                    }
+                )
+            return views
+
+    @property
+    def order_generation_enabled(self) -> bool:
+        with self._lock:
+            return self._order_generator is not None
+
     def set_order_generation(
         self,
         enabled: bool,
@@ -270,9 +311,20 @@ class SimulationManager:
             }
             return self._layout
 
+    def _reset_stats(self) -> None:
+        """Clears efficiency and throughput so the next run starts from zero."""
+        self._stats_tick = self._tick
+        self._robot_manager.reset_travel_efficiency()
+
     def _get_metrics(self) -> dict:
         tasks = self._task_manager.get_all_tasks()
-        completed = [t for t in tasks if t.status == TaskStatus.COMPLETED]
+        completed = [
+            t
+            for t in tasks
+            if t.status == TaskStatus.COMPLETED
+            and t.finished_tick is not None
+            and t.finished_tick >= self._stats_tick
+        ]
         durations = [
             (t.finished_tick - t.created_tick) * config_manager.tick_time
             for t in completed
@@ -281,14 +333,17 @@ class SimulationManager:
         order_counts = {s: 0 for s in OrderStatus}
         for info in order_infos:
             order_counts[info.order_status] += 1
-        minutes = self.sim_time / 60
+        minutes = (self._tick - self._stats_tick) * config_manager.tick_time / 60
+        run_completed = len(completed)
         return {
-            "tasks_completed": len(completed),
+            "tasks_completed": run_completed,
             "tasks_in_progress": sum(t.status == TaskStatus.IN_PROGRESS for t in tasks),
             "tasks_queued": sum(t.status == TaskStatus.QUEUED for t in tasks),
             "tasks_canceled": sum(t.status == TaskStatus.CANCELED for t in tasks),
             "avg_task_time": sum(durations) / len(durations) if durations else None,
-            "tasks_per_minute": len(completed) / minutes if minutes > 0 else 0.0,
+            "tasks_per_minute": (
+                run_completed / minutes if minutes > 0 else 0.0
+            ),
             "efficiency": self._robot_manager.travel_efficiency(),
             "orders": order_counts,
             "active_robots": len(self._robot_manager.get_active_robots()),
@@ -354,3 +409,123 @@ class SimulationManager:
     def get_container_catalog(self) -> list[dict]:
         with self._lock:
             return self._warehouse.get_container_catalog()
+
+    def queue_labeled_order(
+        self, entering: list[str], exiting: list[str]
+    ) -> tuple[int, str]:
+        """Queue an order from container labels or ids.
+
+        Entering labels that the warehouse has never stored become new
+        containers. Returns `(order_id, "")` or `(error_code, message)`.
+        """
+        with self._lock:
+            created: dict[str, Container] = {}
+            next_id = self._next_container_id()
+            to_store = []
+            for token in entering:
+                container = self._container_for_token(
+                    token, create=True, created=created, next_id=next_id
+                )
+                if token in created and created[token] is container:
+                    next_id = max(next_id, container.id + 1)
+                to_store.append(container)
+            to_retrieve = []
+            missing = []
+            for token in exiting:
+                container = self._known_container(token)
+                if container is None:
+                    if token not in missing:
+                        missing.append(token)
+                else:
+                    to_retrieve.append(container)
+            if missing:
+                return (
+                    OrderManager.ERROR_MISSING_CONTAINERS,
+                    _missing_containers_message(missing),
+                )
+            order_id = self._order_manager.queue_order(
+                IncomingOrder(to_store, to_retrieve), self._tick
+            )
+            if order_id == OrderManager.ERROR_EMPTY_ORDER:
+                return order_id, "Enter at least one container."
+            if order_id == OrderManager.ERROR_NO_SPACE:
+                return order_id, "Not enough free space to store these containers."
+            if order_id == OrderManager.ERROR_MISSING_CONTAINERS:
+                unavailable = self._unavailable_tokens(exiting, to_retrieve)
+                return order_id, _unavailable_containers_message(unavailable)
+            return order_id, ""
+
+    def _known_container(self, token: str) -> Container | None:
+        for item in self._warehouse.get_container_catalog():
+            if token == item["label"] or token == str(item["id"]):
+                return self._warehouse.get_container(item["id"])
+        return None
+
+    def _unavailable_tokens(
+        self, tokens: list[str], containers: list[Container]
+    ) -> list[str]:
+        available = {
+            item["id"]: item["available"]
+            for item in self._warehouse.get_container_catalog()
+        }
+        needed = Counter(container.id for container in containers)
+        short = {
+            container_id
+            for container_id, count in needed.items()
+            if count > available.get(container_id, 0)
+        }
+        names = []
+        for token, container in zip(tokens, containers):
+            if container.id in short and token not in names:
+                names.append(token)
+        return names
+
+    def _container_for_token(
+        self,
+        token: str,
+        create: bool,
+        created: dict[str, Container] | None = None,
+        next_id: int = 1,
+    ) -> Container:
+        catalog = self._warehouse.get_container_catalog()
+        for item in catalog:
+            if token == item["label"] or token == str(item["id"]):
+                container = self._warehouse.get_container(item["id"])
+                if container is not None:
+                    return container
+        if created is not None and token in created:
+            return created[token]
+        if not create:
+            raise ValueError(f"Unknown exiting container: {token}")
+        container = Container(next_id, token)
+        if created is not None:
+            created[token] = container
+        return container
+
+    def _next_container_id(self) -> int:
+        ids = [item["id"] for item in self._warehouse.get_container_catalog()]
+        for order in self._order_manager.get_all_orders():
+            ids.extend(task.container.id for task in order.tasks)
+        return max(ids, default=0) + 1
+
+
+def _missing_containers_message(tokens: list[str]) -> str:
+    listed = ", ".join(tokens)
+    if len(tokens) == 1:
+        return f"Container not found in warehouse: {listed}"
+    return f"Containers not found in warehouse: {listed}"
+
+
+def _unavailable_containers_message(tokens: list[str]) -> str:
+    listed = ", ".join(tokens)
+    if len(tokens) == 1:
+        return f"Container not available in warehouse: {listed}"
+    return f"Containers not available in warehouse: {listed}"
+
+
+def _container_label(task) -> dict:
+    return {
+        "label": task.container.label,
+        "completed": task.status == TaskStatus.COMPLETED,
+        "canceled": task.status == TaskStatus.CANCELED,
+    }

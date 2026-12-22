@@ -5,7 +5,9 @@ from utils.enums import SimulationStatus
 from web.simulation_runner import (
     advance_realtime,
     get_simulation,
+    random_orders_enabled,
     reset_realtime_clock,
+    set_random_orders,
     tick_fraction,
 )
 from web.steering import steer_click
@@ -128,8 +130,26 @@ def layout(**_query):
                                 ),
                             ],
                         ),
+                        html.Div(
+                            className="toggle-row",
+                            children=[
+                                html.Span("Random order generation"),
+                                html.Button(
+                                    "",
+                                    id="btn-order-gen",
+                                    className=(
+                                        "toggle on"
+                                        if random_orders_enabled()
+                                        else "toggle"
+                                    ),
+                                    n_clicks=0,
+                                    title="Random order generation",
+                                ),
+                            ],
+                        ),
                         html.P(
-                            "Random orders run while the simulation is active.",
+                            "When on, random orders are created while "
+                            "the simulation is active.",
                             className="note",
                         ),
                     ],
@@ -234,7 +254,7 @@ def _figure_update(layout, state, selected_id, previous):
     scatter, images, shapes = moving_parts(layout, state, selected_id)
     patched = Patch()
     if previous.get("labels") != labels:
-        patched["data"][0]["text"] = labels
+        patched["data"][0]["text"] = [["" for _ in row] for row in labels]
     patched["data"][1] = scatter
     patched["layout"]["images"] = images
     patched["layout"]["shapes"] = shapes
@@ -429,3 +449,14 @@ def _target_text(steer: dict | None) -> str:
         return "click a cell"
     x, y = steer["target"]
     return f"Target ({x}, {y})"
+
+
+@callback(
+    Output("btn-order-gen", "className"),
+    Input("btn-order-gen", "n_clicks"),
+    prevent_initial_call=True,
+)
+def toggle_random_orders(_clicks):
+    enabled = not random_orders_enabled()
+    set_random_orders(enabled)
+    return "toggle on" if enabled else "toggle"

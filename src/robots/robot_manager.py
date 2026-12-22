@@ -86,6 +86,11 @@ class RobotManager:
             return None
         return self._ideal_travel_time / self._actual_travel_time
 
+    def reset_travel_efficiency(self) -> None:
+        self._travel_legs.clear()
+        self._ideal_travel_time = 0.0
+        self._actual_travel_time = 0.0
+
     def _sync_warehouse(self) -> None:
         self._warehouse.sync_robots(self._active_robots.values())
 

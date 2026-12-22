@@ -51,8 +51,11 @@ class WarehouseMap:
             "depots": [c.to_dict() for c in self._depots.values()],
         }
 
-        with Path(path).open("w", encoding="utf-8") as file:
+        path = Path(path)
+        temporary = path.with_name(path.name + ".tmp")
+        with temporary.open("w", encoding="utf-8") as file:
             json.dump(data, file, indent=4, ensure_ascii=False)
+        temporary.replace(path)
 
     def _forget_cell(self, pos: tuple[int, int]) -> None:
         self._map.pop(pos, None)

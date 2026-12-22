@@ -70,6 +70,27 @@ def test_metrics_count_completed_tasks(small_sim):
     assert 0 < metrics["efficiency"] <= 1
 
 
+def test_stats_reset_when_the_simulation_stops(small_sim):
+    order_id = small_sim.queue_order([], [Container(3, "C")])
+    small_sim.start()
+    run_until(
+        small_sim,
+        lambda: small_sim.get_order_info(order_id).order_status
+        == OrderStatus.COMPLETED,
+    )
+    run_until(small_sim, no_active_robots(small_sim))
+    before = small_sim.get_state()["metrics"]
+    assert before["efficiency"] is not None
+    assert before["tasks_per_minute"] > 0
+
+    small_sim.request_stop()
+    assert small_sim.status == SimulationStatus.STOPPED
+    metrics = small_sim.get_state()["metrics"]
+    assert metrics["efficiency"] is None
+    assert metrics["tasks_per_minute"] == 0
+    assert metrics["tasks_completed"] == 0
+
+
 def test_efficiency_is_manhattan_time_over_move_and_wait_time(small_sim):
     # C sits on top at (3, 4). A greedy retrieve walks the manhattan path
     # from (0, 0) to (3, 4) and then to (7, 7), with no waits.
@@ -247,10 +268,12 @@ def test_reset_restores_initial_state(small_sim):
 
 def test_random_order_generation(small_sim):
     small_sim.set_order_generation(True, orders_per_minute=600)
+    assert small_sim.order_generation_enabled
     small_sim.step(50)
     assert small_sim.order_manager.get_all_orders()
 
     small_sim.set_order_generation(False)
+    assert not small_sim.order_generation_enabled
     count = len(small_sim.order_manager.get_all_orders())
     small_sim.step(50)
     assert len(small_sim.order_manager.get_all_orders()) == count

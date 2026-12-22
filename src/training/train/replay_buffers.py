@@ -137,10 +137,12 @@ class GATReplayBuffer:
             self.actions[idxs],
             self.rewards[idxs],
             self.dones[idxs],
+            ################
             self.views[idxs],
             self.additional_inputs[idxs],
             self.positions[idxs],
             self.active[idxs],
+            ################
             self.next_views[idxs],
             self.next_additional_inputs[idxs],
             self.next_positions[idxs],

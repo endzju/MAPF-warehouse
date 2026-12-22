@@ -1,0 +1,29 @@
+{
+    "width": 8,
+    "height": 8,
+    "obstacles": [
+        {
+            "pos": [
+                4,
+                3
+            ]
+        }
+    ],
+    "storage_cells": [],
+    "depots": [
+        {
+            "pos": [
+                7,
+                1
+            ],
+            "depot_type": "OUTPUT"
+        },
+        {
+            "pos": [
+                0,
+                7
+            ],
+            "depot_type": "INPUT"
+        }
+    ]
+}

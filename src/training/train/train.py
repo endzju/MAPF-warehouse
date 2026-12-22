@@ -26,32 +26,73 @@ def get_window_avg(sequence, window_size):
     return window_avg
 
 
-def optimize_model(batch, policy_net, target_net, optimizer, gamma, scaler):
-    (
-        views_np,
-        goals_np,
-        actions_np,
-        rewards_np,
-        next_views_np,
-        next_goals_np,
-        dones_np,
-    ) = batch
+def optimize_model(
+    batch, policy_net, target_net, optimizer, gamma, scaler, model_class=None
+):
+
+    #     return (
+    #     self.actions[idxs],
+    #     self.rewards[idxs],
+    #     self.dones[idxs],
+    #     ################
+    #     self.views[idxs],
+    #     self.additional_inputs[idxs],
+    #     self.positions[idxs],
+    #     self.active[idxs],
+    #     ################
+    #     self.next_views[idxs],
+    #     self.next_additional_inputs[idxs],
+    #     self.next_positions[idxs],
+    #     self.next_active[idxs],
+    # )
+    if model_class == GAT:
+        (
+            actions_np,
+            rewards_np,
+            dones_np,
+            ################
+            views_np,
+            additional_inputs_np,
+            positions_np,
+            active_np,
+            ################
+            next_views_np,
+            next_additional_inputs_np,
+            next_positions_np,
+            next_active_np,
+        ) = batch
+    else:
+        (
+            views_np,
+            additional_inputs_np,
+            actions_np,
+            rewards_np,
+            next_views_np,
+            next_additional_inputs_np,
+            dones_np,
+        ) = batch
 
     device = next(policy_net.parameters()).device
 
     views = torch.from_numpy(views_np).to(device, non_blocking=True)
-    goal_vecs = torch.from_numpy(goals_np).to(device, non_blocking=True)
+    additional_inputs = torch.from_numpy(additional_inputs_np).to(
+        device, non_blocking=True
+    )
     actions = torch.from_numpy(actions_np).to(device, non_blocking=True).unsqueeze(1)
     rewards = torch.from_numpy(rewards_np).to(device, non_blocking=True)
     next_views = torch.from_numpy(next_views_np).to(device, non_blocking=True)
-    next_goal_vecs = torch.from_numpy(next_goals_np).to(device, non_blocking=True)
+    next_additional_inputs = torch.from_numpy(next_additional_inputs_np).to(
+        device, non_blocking=True
+    )
     dones = torch.from_numpy(dones_np).to(device, non_blocking=True)
 
     with torch.amp.autocast("cuda", enabled=(device.type == "cuda")):
-        current_q_values = policy_net(views, goal_vecs).gather(1, actions)
+        current_q_values = policy_net(views, additional_inputs).gather(1, actions)
 
         with torch.no_grad():
-            max_next_q_values = target_net(next_views, next_goal_vecs).max(dim=1).values
+            max_next_q_values = (
+                target_net(next_views, next_additional_inputs).max(dim=1).values
+            )
             expected_q_values = rewards + (gamma * max_next_q_values * (1.0 - dones))
             expected_q_values = expected_q_values.unsqueeze(1)
 
@@ -124,7 +165,7 @@ def train(
             additional_input_shape=(model_config.get_additional_input_size(),),
         )
     elif model_config.model_class in [GAT]:
-        memory = GATReplayBuffer
+        memory = GATReplayBuffer()
     else:
         raise NotImplementedError
 
@@ -215,7 +256,15 @@ def train(
             sample_tic = time.time()
             batch = memory.sample(batch_size)
             sample_time += time.time() - sample_tic
-            optimize_model(batch, policy_net, target_net, optimizer, gamma, scaler)
+            optimize_model(
+                batch,
+                policy_net,
+                target_net,
+                optimizer,
+                gamma,
+                scaler,
+                model_class=model_config.model_class,
+            )
         if verbose > 0:
             print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")
             print(f", episode time: {time.time() - tic:.2f}s-", end="\r")

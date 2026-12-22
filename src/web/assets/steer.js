@@ -2,7 +2,8 @@
 document.addEventListener(
     "pointerdown",
     (event) => {
-        const graph = document.querySelector("#warehouse-graph");
+        const editor = document.querySelector("#warehouse-editor-graph");
+        const graph = document.querySelector("#warehouse-graph") || editor;
         const plot = graph && graph.querySelector(".js-plotly-plot");
         if (!plot || !plot._fullLayout || !graph.contains(event.target)) {
             return;
@@ -28,12 +29,15 @@ document.addEventListener(
                 (yAxis.range[0] - yAxis.range[1]);
 
         let customdata = [Math.round(x), Math.round(y)];
-        const robots = (plot.data || []).find(
-            (trace) =>
-                trace.customdata &&
-                trace.customdata.length &&
-                typeof trace.customdata[0] === "number"
-        );
+        const storeId = editor ? "wh-map-click" : "map-click";
+        const robots = editor
+            ? null
+            : (plot.data || []).find(
+                  (trace) =>
+                      trace.customdata &&
+                      trace.customdata.length &&
+                      typeof trace.customdata[0] === "number"
+              );
         if (robots) {
             let nearest = null;
             let nearestDistance = 0.45;
@@ -48,7 +52,7 @@ document.addEventListener(
                 customdata = nearest;
             }
         }
-        window.dash_clientside.set_props("map-click", {
+        window.dash_clientside.set_props(storeId, {
             data: { token: Date.now(), customdata: customdata },
         });
     },

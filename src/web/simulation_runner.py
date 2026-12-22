@@ -12,6 +12,7 @@ _simulation: SimulationManager | None = None
 _clock_lock = threading.Lock()
 _last_wall: float | None = None
 _owed = 0.0
+_ORDERS_PER_MINUTE = 30
 
 
 def get_simulation() -> SimulationManager:
@@ -19,7 +20,24 @@ def get_simulation() -> SimulationManager:
     if _simulation is None:
         _simulation = SimulationManager(seed=0)
         # Gives the map something to move when Start is pressed.
-        _simulation.set_order_generation(True, orders_per_minute=30)
+        _simulation.set_order_generation(
+            True, orders_per_minute=_ORDERS_PER_MINUTE
+        )
+    return _simulation
+
+
+def random_orders_enabled() -> bool:
+    return get_simulation().order_generation_enabled
+
+
+def set_random_orders(enabled: bool) -> None:
+    get_simulation().set_order_generation(
+        enabled, orders_per_minute=_ORDERS_PER_MINUTE
+    )
+
+
+def existing_simulation() -> SimulationManager | None:
+    """The live simulation, or None before the first page creates it."""
     return _simulation
 
 
@@ -41,8 +59,11 @@ def reload_after_config() -> None:
         raise RuntimeError(
             "Configuration can change only while the simulation is stopped."
         )
+    enabled = _simulation.order_generation_enabled
     _simulation.reset(seed=_simulation.seed)
-    _simulation.set_order_generation(True, orders_per_minute=30)
+    _simulation.set_order_generation(
+        enabled, orders_per_minute=_ORDERS_PER_MINUTE
+    )
     reset_realtime_clock()
 
 
