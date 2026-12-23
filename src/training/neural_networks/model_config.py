@@ -76,6 +76,15 @@ class ModelConfig:
             )
         if "mlp_layers" in self.hidden_layers:
             name += "MLP_" + "_".join(map(str, self.hidden_layers["mlp_layers"]))
+        if "central_mlp" in self.hidden_layers:
+            name += (
+                "GAT_"
+                f"C{'_'.join(map(str, self.hidden_layers['central_mlp']))}_"
+                f"N{'_'.join(map(str, self.hidden_layers['neighbor_mlp']))}_"
+                f"H{self.hidden_layers.get('num_heads', 4)}x"
+                f"{self.hidden_layers['attention_size']}_"
+                f"O{'_'.join(map(str, self.hidden_layers['output_mlp']))}"
+            )
 
         return name
 

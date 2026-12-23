@@ -1,7 +1,22 @@
+from abc import ABC, abstractmethod
+
 import numpy as np
+import torch
+
+from training.neural_networks.architectures.gat import build_edge_features
 
 
-class EfficientReplayBuffer:
+class ReplayBuffer(ABC):
+    @abstractmethod
+    def get_tensors(self):
+        pass
+
+    @abstractmethod
+    def push(self):
+        pass
+
+
+class EfficientReplayBuffer(ReplayBuffer):
     def __init__(self, capacity, view_shape, additional_input_shape):
         self.capacity = capacity
         self.ptr = 0
@@ -45,11 +60,45 @@ class EfficientReplayBuffer:
             self.dones[idxs],
         )
 
+    def get_tensors(self, device, batch_size):
+        batch = self.sample(batch_size)
+        (
+            views_np,
+            additional_inputs_np,
+            actions_np,
+            rewards_np,
+            next_views_np,
+            next_additional_inputs_np,
+            dones_np,
+        ) = batch
+
+        views = torch.from_numpy(views_np).to(device, non_blocking=True)
+        additional_inputs = torch.from_numpy(additional_inputs_np).to(
+            device, non_blocking=True
+        )
+        actions = (
+            torch.from_numpy(actions_np).to(device, non_blocking=True).unsqueeze(1)
+        )
+        rewards = torch.from_numpy(rewards_np).to(device, non_blocking=True)
+        next_views = torch.from_numpy(next_views_np).to(device, non_blocking=True)
+        next_additional_inputs = torch.from_numpy(next_additional_inputs_np).to(
+            device, non_blocking=True
+        )
+        dones = torch.from_numpy(dones_np).to(device, non_blocking=True)
+
+        return (
+            actions,
+            rewards,
+            dones,
+            (views, additional_inputs),
+            (next_views, next_additional_inputs),
+        )
+
     def __len__(self):
         return self.size
 
 
-class GATReplayBuffer:
+class GATReplayBuffer(ReplayBuffer):
     def __init__(
         self,
         capacity: int,
@@ -147,6 +196,59 @@ class GATReplayBuffer:
             self.next_additional_inputs[idxs],
             self.next_positions[idxs],
             self.next_active[idxs],
+        )
+
+    def get_tensors(self, device, batch_size):
+        batch = self.sample(batch_size)
+        (
+            actions_np,
+            rewards_np,
+            dones_np,
+            ################
+            views_np,
+            additional_inputs_np,
+            positions_np,
+            active_np,
+            ################
+            next_views_np,
+            next_additional_inputs_np,
+            next_positions_np,
+            next_active_np,
+        ) = batch
+
+        # Keep the agent axis: current and next Q-values must stay aligned by id.
+        actions = (
+            torch.from_numpy(actions_np).to(device, non_blocking=True).unsqueeze(-1)
+        )
+        rewards = torch.from_numpy(rewards_np).to(device, non_blocking=True)
+        dones = torch.from_numpy(dones_np).to(device, non_blocking=True)
+
+        active = torch.from_numpy(active_np).to(device, non_blocking=True).bool()
+        views = torch.from_numpy(views_np).to(device, non_blocking=True)
+        additional_inputs = torch.from_numpy(additional_inputs_np).to(
+            device, non_blocking=True
+        )
+        positions = torch.from_numpy(positions_np).to(device, non_blocking=True)
+        edge_features = build_edge_features(positions)
+
+        next_active = (
+            torch.from_numpy(next_active_np).to(device, non_blocking=True).bool()
+        )
+        next_views = torch.from_numpy(next_views_np).to(device, non_blocking=True)
+        next_additional_inputs = torch.from_numpy(next_additional_inputs_np).to(
+            device, non_blocking=True
+        )
+        next_positions = torch.from_numpy(next_positions_np).to(
+            device, non_blocking=True
+        )
+        next_edge_features = build_edge_features(next_positions)
+
+        return (
+            actions,
+            rewards,
+            dones,
+            (views, additional_inputs, edge_features, active),
+            (next_views, next_additional_inputs, next_edge_features, next_active),
         )
 
     def __len__(self):

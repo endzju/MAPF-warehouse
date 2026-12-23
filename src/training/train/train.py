@@ -3,6 +3,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -15,7 +16,11 @@ from training.neural_networks.architectures.gat import GAT
 from training.neural_networks.architectures.mlp import MLP
 from training.neural_networks.model_config import ModelConfig
 from training.train.plots import plot_avg_delivery_times
-from training.train.replay_buffers import EfficientReplayBuffer, GATReplayBuffer
+from training.train.replay_buffers import (
+    EfficientReplayBuffer,
+    GATReplayBuffer,
+    ReplayBuffer,
+)
 
 
 def get_window_avg(sequence, window_size):
@@ -26,77 +31,146 @@ def get_window_avg(sequence, window_size):
     return window_avg
 
 
-def optimize_model(
-    batch, policy_net, target_net, optimizer, gamma, scaler, model_class=None
+def _agent_positions(env: MultiRobotGridEnv) -> dict[int, tuple[int, int]]:
+    return {agent.id: agent.pos for agent in env.agents}
+
+
+def _empty_gat_state(num_agents, view_shape, additional_input_size):
+    return {
+        "views": np.zeros((num_agents, *view_shape), dtype=np.float32),
+        "additional_inputs": np.zeros(
+            (num_agents, additional_input_size), dtype=np.float32
+        ),
+        "positions": np.zeros((num_agents, 2), dtype=np.float32),
+        "active": np.zeros(num_agents, dtype=np.bool_),
+    }
+
+
+def _fill_gat_agent(state, agent_id, obs, position):
+    state["views"][agent_id] = obs["view"]
+    state["additional_inputs"][agent_id] = obs["additional_input"]
+    if position is not None:
+        state["positions"][agent_id] = position
+    state["active"][agent_id] = True
+
+
+def build_gat_transition(
+    obs,
+    actions,
+    rewards,
+    next_obs,
+    terminated,
+    additional_info,
+    current_positions,
+    next_positions,
+    dummy_obs,
+    num_agents,
+    view_shape,
+    additional_input_size,
 ):
+    """Pack one joint multi-agent step into GATReplayBuffer.push arguments.
 
-    #     return (
-    #     self.actions[idxs],
-    #     self.rewards[idxs],
-    #     self.dones[idxs],
-    #     ################
-    #     self.views[idxs],
-    #     self.additional_inputs[idxs],
-    #     self.positions[idxs],
-    #     self.active[idxs],
-    #     ################
-    #     self.next_views[idxs],
-    #     self.next_additional_inputs[idxs],
-    #     self.next_positions[idxs],
-    #     self.next_active[idxs],
-    # )
-    if model_class == GAT:
-        (
-            actions_np,
-            rewards_np,
-            dones_np,
-            ################
-            views_np,
-            additional_inputs_np,
-            positions_np,
-            active_np,
-            ################
-            next_views_np,
-            next_additional_inputs_np,
-            next_positions_np,
-            next_active_np,
-        ) = batch
-    else:
-        (
-            views_np,
-            additional_inputs_np,
-            actions_np,
-            rewards_np,
-            next_views_np,
-            next_additional_inputs_np,
-            dones_np,
-        ) = batch
+    Agent ids stay on a fixed axis so current and next graphs remain aligned.
+    Inactive slots keep zeros and active=False.
+    """
+    state = _empty_gat_state(num_agents, view_shape, additional_input_size)
+    next_state = _empty_gat_state(num_agents, view_shape, additional_input_size)
+    joint_actions = np.zeros(num_agents, dtype=np.int64)
+    joint_rewards = np.zeros(num_agents, dtype=np.float32)
+    joint_dones = np.zeros(num_agents, dtype=np.float32)
 
+    blocked_agents = additional_info["blocked_agents"]
+    tasks_done = additional_info["tasks_done"]
+
+    for agent_id, agent_obs in obs.items():
+        if agent_id >= num_agents:
+            raise NotImplementedError
+        if agent_id in blocked_agents:
+            continue
+
+        if agent_id in tasks_done:
+            next_agent_obs = dummy_obs
+            done = True
+            next_active = False
+        elif agent_id in next_obs:
+            next_agent_obs = next_obs[agent_id]
+            done = terminated
+            next_active = True
+        else:
+            continue
+
+        _fill_gat_agent(state, agent_id, agent_obs, current_positions.get(agent_id))
+        joint_actions[agent_id] = actions[agent_id]
+        joint_rewards[agent_id] = rewards[agent_id]
+        joint_dones[agent_id] = float(done)
+
+        if next_active:
+            _fill_gat_agent(
+                next_state,
+                agent_id,
+                next_agent_obs,
+                next_positions.get(agent_id),
+            )
+        else:
+            next_state["views"][agent_id] = next_agent_obs["view"]
+            next_state["additional_inputs"][agent_id] = next_agent_obs[
+                "additional_input"
+            ]
+            if agent_id in next_positions:
+                next_state["positions"][agent_id] = next_positions[agent_id]
+
+    # Keep the next-step graph complete, including agents that were inactive now.
+    for agent_id, agent_obs in next_obs.items():
+        if agent_id >= num_agents or next_state["active"][agent_id]:
+            continue
+        _fill_gat_agent(next_state, agent_id, agent_obs, next_positions.get(agent_id))
+
+    return state, joint_actions, joint_rewards, next_state, joint_dones
+
+
+def optimize_model(
+    memory: ReplayBuffer,
+    batch_size: int,
+    policy_net: nn.Module,
+    target_net: nn.Module,
+    optimizer,
+    gamma,
+    scaler,
+):
     device = next(policy_net.parameters()).device
-
-    views = torch.from_numpy(views_np).to(device, non_blocking=True)
-    additional_inputs = torch.from_numpy(additional_inputs_np).to(
-        device, non_blocking=True
-    )
-    actions = torch.from_numpy(actions_np).to(device, non_blocking=True).unsqueeze(1)
-    rewards = torch.from_numpy(rewards_np).to(device, non_blocking=True)
-    next_views = torch.from_numpy(next_views_np).to(device, non_blocking=True)
-    next_additional_inputs = torch.from_numpy(next_additional_inputs_np).to(
-        device, non_blocking=True
-    )
-    dones = torch.from_numpy(dones_np).to(device, non_blocking=True)
+    tensors = memory.get_tensors(device, batch_size)
+    (
+        actions,
+        rewards,
+        dones,
+        model_inputs,
+        next_model_inputs,
+    ) = tensors
 
     with torch.amp.autocast("cuda", enabled=(device.type == "cuda")):
-        current_q_values = policy_net(views, additional_inputs).gather(1, actions)
+        current_q_values = policy_net(*model_inputs)
 
-        with torch.no_grad():
-            max_next_q_values = (
-                target_net(next_views, next_additional_inputs).max(dim=1).values
-            )
-            expected_q_values = rewards + (gamma * max_next_q_values * (1.0 - dones))
-            expected_q_values = expected_q_values.unsqueeze(1)
-
-        loss = F.mse_loss(current_q_values, expected_q_values)
+        if current_q_values.dim() == 3:
+            # GAT Q-values are [B, A, n_actions]; train only currently active agents.
+            active = model_inputs[-1]
+            chosen_q_values = current_q_values.gather(2, actions).squeeze(-1)
+            with torch.no_grad():
+                max_next_q_values = target_net(*next_model_inputs).max(dim=2).values
+                expected_q_values = rewards + (
+                    gamma * max_next_q_values * (1.0 - dones)
+                )
+            if not active.any():
+                return 0.0
+            loss = F.mse_loss(chosen_q_values[active], expected_q_values[active])
+        else:
+            chosen_q_values = current_q_values.gather(1, actions)
+            with torch.no_grad():
+                max_next_q_values = target_net(*next_model_inputs).max(dim=1).values
+                expected_q_values = rewards + (
+                    gamma * max_next_q_values * (1.0 - dones)
+                )
+                expected_q_values = expected_q_values.unsqueeze(1)
+            loss = F.mse_loss(chosen_q_values, expected_q_values)
 
     optimizer.zero_grad(set_to_none=True)
 
@@ -159,13 +233,18 @@ def train(
     optimizer = torch.optim.Adam(policy_net.parameters(), lr=lr)
     scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
     if model_config.model_class in [MLP, CNN]:
-        memory = EfficientReplayBuffer(
+        memory: ReplayBuffer = EfficientReplayBuffer(
             capacity=buffer_length,
             view_shape=model_config.get_view_input_shape(),
             additional_input_shape=(model_config.get_additional_input_size(),),
         )
     elif model_config.model_class in [GAT]:
-        memory = GATReplayBuffer()
+        memory: ReplayBuffer = GATReplayBuffer(
+            capacity=buffer_length,
+            num_agents=model_config.num_robots,
+            view_shape=model_config.get_view_input_shape(),
+            additional_input_shape=(model_config.get_additional_input_size(),),
+        )
     else:
         raise NotImplementedError
 
@@ -199,7 +278,11 @@ def train(
         policy_net.to("cpu")
         while not done:
             action_tic = time.time()
-            actions = agent_brain.get_actions(obs_dict=obs, device="cpu")
+            # Snapshot positions before acting so GAT edges match the current graph.
+            current_positions = _agent_positions(env)
+            actions = agent_brain.get_actions(
+                obs_dict=obs, device="cpu", positions=current_positions
+            )
             action_time += time.time() - action_tic
             step_tic = time.time()
             next_obs, rewards, terminated, truncated, additional_info = env.step(
@@ -222,25 +305,44 @@ def train(
                 avg_manhattan_times[episode] = env.avg_manhattan_distance
 
             memory_push_tic = time.time()
-            for agent_id in obs:
-                if agent_id in additional_info["blocked_agents"]:
-                    continue
-                if agent_id in additional_info["tasks_done"]:
+            if isinstance(memory, GATReplayBuffer):
+                if obs:
                     memory.push(
-                        obs[agent_id],
-                        actions[agent_id],
-                        rewards[agent_id],
-                        env._get_obs(dummy=True),
-                        True,
+                        *build_gat_transition(
+                            obs=obs,
+                            actions=actions,
+                            rewards=rewards,
+                            next_obs=next_obs,
+                            terminated=terminated,
+                            additional_info=additional_info,
+                            current_positions=current_positions,
+                            next_positions=_agent_positions(env),
+                            dummy_obs=env._get_obs(dummy=True),
+                            num_agents=model_config.num_robots,
+                            view_shape=model_config.get_view_input_shape(),
+                            additional_input_size=model_config.get_additional_input_size(),
+                        )
                     )
-                elif agent_id in next_obs:
-                    memory.push(
-                        obs[agent_id],
-                        actions[agent_id],
-                        rewards[agent_id],
-                        next_obs[agent_id],
-                        terminated,
-                    )
+            else:
+                for agent_id in obs:
+                    if agent_id in additional_info["blocked_agents"]:
+                        continue
+                    if agent_id in additional_info["tasks_done"]:
+                        memory.push(
+                            obs[agent_id],
+                            actions[agent_id],
+                            rewards[agent_id],
+                            env._get_obs(dummy=True),
+                            True,
+                        )
+                    elif agent_id in next_obs:
+                        memory.push(
+                            obs[agent_id],
+                            actions[agent_id],
+                            rewards[agent_id],
+                            next_obs[agent_id],
+                            terminated,
+                        )
             memory_push_time += time.time() - memory_push_tic
             obs = next_obs
         if verbose > 0:
@@ -252,18 +354,18 @@ def train(
         optimize_tic = time.time()
         sample_time = 0
         policy_net.to(device)
-        for _ in range(num_batches):
+        for _ in range(num_batches if len(memory) else 0):
             sample_tic = time.time()
-            batch = memory.sample(batch_size)
+            # batch = memory.sample(batch_size)
             sample_time += time.time() - sample_tic
             optimize_model(
-                batch,
+                memory,
+                batch_size,
                 policy_net,
                 target_net,
                 optimizer,
                 gamma,
                 scaler,
-                model_class=model_config.model_class,
             )
         if verbose > 0:
             print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")

@@ -25,7 +25,10 @@ def run_simulation(
     dqn_agent = ActionAgent(model, epsilon=0, epsilon_min=0, decay=0)
     while not (terminated or truncated):
         # 0=UP, 1=RIGHT, 2=DOWN, 3=LEFT, 4=WAIT
-        actions = dqn_agent.get_actions(observations, device="cpu")
+        positions = {agent.id: agent.pos for agent in env.agents}
+        actions = dqn_agent.get_actions(
+            observations, device="cpu", positions=positions
+        )
         observations, _, terminated, truncated, _ = env.step(actions)
 
     return env.avg_manhattan_distance, env.avg_delivery_time

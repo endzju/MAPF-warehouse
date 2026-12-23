@@ -275,6 +275,8 @@ class MultiRobotGridEnv(gym.Env):
         super().reset(seed=seed)
         self._calc_grid_caches()
         self.agents = set()
+        self.cached_agents = []
+        self.id_counter = 0
         self.available_ids = deque(range(self.max_robots))
         empty_cells = list(self.get_empty_cells())
         self._reset_depot_max_robots()
@@ -470,7 +472,7 @@ class MultiRobotGridEnv(gym.Env):
                     agent.goal_pos, agent.task_type = agent.task.pop_next()
                     agent.in_depot = in_depot
                     agent.out_depot = out_depot
-                    agent.id = self._next_id()
+                    # agent.id = self._next_id()
                     agent.action_times = self.action_times
                     agent.stuck_time = self.stuck_time
 
