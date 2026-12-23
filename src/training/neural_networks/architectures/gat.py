@@ -67,9 +67,7 @@ class GraphAttentionHead(nn.Module):
                 agent_mask.size(-1), device=agent_mask.device, dtype=torch.bool
             )
             valid_keys = key_mask | self_mask
-            scores = scores.masked_fill(
-                ~valid_keys, torch.finfo(scores.dtype).min
-            )
+            scores = scores.masked_fill(~valid_keys, torch.finfo(scores.dtype).min)
 
         attention = torch.softmax(scores, dim=-1)
 

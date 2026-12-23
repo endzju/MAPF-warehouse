@@ -3,10 +3,13 @@ from itertools import product
 import torch
 
 from training.neural_networks.architectures.cnn import CNN
+from training.neural_networks.architectures.gat import GAT
 from training.neural_networks.architectures.mlp import MLP
 from training.neural_networks.model_config import ModelConfig
 from training.train.evaluate import run_evaluation
 from training.train.train import run_training
+
+_ = [MLP, CNN, GAT]
 
 
 def add_product(train_params_grid: dict, models_settings: list[dict]):
@@ -22,11 +25,10 @@ def run_experiments(force_train: bool = True, eval: bool = True):
     print(f"Device: {device}")
 
     # CONFIG
-    _model_classes = [MLP, CNN]
     models_settings = []
     eval_robot_list = [n for n in range(10, 101, 5)]
-    train_workers = 1
-    eval_workers = 1
+    train_workers = 3
+    eval_workers = 4
 
     base_params = {
         "grid_size": [(20, 20)],
@@ -44,7 +46,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
         "suffix": ["sample1"],
         "batch_size": [4096 * 16],
         "num_batches": [25],
-        "num_episodes": [1200],
+        "num_episodes": [1000],
         "gamma": [0.95],
         "float_goal_vector": [True],
     }
@@ -55,16 +57,114 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "view_dims": [4],
             "grid_size": [(20, 20)],
             "step_limit": [4000],
-            "model_class": [CNN],
+            "model_class": [GAT],
             "hidden_layers": [
-                {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
+                {
+                    "central_mlp": [64],
+                    "neighbor_mlp": [64],
+                    "num_heads": 4,
+                    "attention_size": 64,
+                    "output_mlp": [64],
+                },
             ],
             "view_size": [9],
-            "buffer_length": [500_000],
+            "buffer_length": [4000],
             "num_robots": [60],
             "target_update_interval": [10],
-            "suffix": ["4dims4closegoals"],
-            "batch_size": [4096 * 4],
+            "suffix": [""],
+            "batch_size": [512],
+            "num_batches": [30],
+            "float_goal_vector": [True],
+        },
+        {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
+            "model_class": [GAT],
+            "hidden_layers": [
+                {
+                    "central_mlp": [64],
+                    "neighbor_mlp": [64],
+                    "num_heads": 4,
+                    "attention_size": 64,
+                    "output_mlp": [64],
+                },
+            ],
+            "view_size": [9],
+            "buffer_length": [4000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": [""],
+            "batch_size": [256],
+            "num_batches": [30],
+            "float_goal_vector": [True],
+        },
+        {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
+            "model_class": [GAT],
+            "hidden_layers": [
+                {
+                    "central_mlp": [64],
+                    "neighbor_mlp": [64],
+                    "num_heads": 4,
+                    "attention_size": 64,
+                    "output_mlp": [64],
+                },
+            ],
+            "view_size": [9],
+            "buffer_length": [4000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": [""],
+            "batch_size": [1024],
+            "num_batches": [30],
+            "float_goal_vector": [True],
+        },
+        {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
+            "model_class": [GAT],
+            "hidden_layers": [
+                {
+                    "central_mlp": [128],
+                    "neighbor_mlp": [128],
+                    "num_heads": 4,
+                    "attention_size": 64,
+                    "output_mlp": [64],
+                },
+            ],
+            "view_size": [9],
+            "buffer_length": [4000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": [""],
+            "batch_size": [512],
+            "num_batches": [30],
+            "float_goal_vector": [True],
+        },
+        {
+            "view_dims": [4],
+            "grid_size": [(20, 20)],
+            "step_limit": [4000],
+            "model_class": [GAT],
+            "hidden_layers": [
+                {
+                    "central_mlp": [64],
+                    "neighbor_mlp": [64],
+                    "num_heads": 4,
+                    "attention_size": 64,
+                    "output_mlp": [128],
+                },
+            ],
+            "view_size": [9],
+            "buffer_length": [4000],
+            "num_robots": [60],
+            "target_update_interval": [10],
+            "suffix": [""],
+            "batch_size": [512],
             "num_batches": [30],
             "float_goal_vector": [True],
         },

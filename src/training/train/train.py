@@ -88,20 +88,30 @@ def build_gat_transition(
         if agent_id in blocked_agents:
             continue
 
-        if agent_id in tasks_done:
+        if agent_id not in rewards:
+            # Collected back into the depot at the start of the step, so the
+            # chosen action was never executed. Close this trajectory. The same
+            # id may already have been redeployed and appear in next_obs.
             next_agent_obs = dummy_obs
             done = True
             next_active = False
+            reward = 0.0
+        elif agent_id in tasks_done:
+            next_agent_obs = dummy_obs
+            done = True
+            next_active = False
+            reward = rewards[agent_id]
         elif agent_id in next_obs:
             next_agent_obs = next_obs[agent_id]
             done = terminated
             next_active = True
+            reward = rewards[agent_id]
         else:
             continue
 
         _fill_gat_agent(state, agent_id, agent_obs, current_positions.get(agent_id))
         joint_actions[agent_id] = actions[agent_id]
-        joint_rewards[agent_id] = rewards[agent_id]
+        joint_rewards[agent_id] = reward
         joint_dones[agent_id] = float(done)
 
         if next_active:
@@ -327,7 +337,16 @@ def train(
                 for agent_id in obs:
                     if agent_id in additional_info["blocked_agents"]:
                         continue
-                    if agent_id in additional_info["tasks_done"]:
+                    if agent_id not in rewards:
+                        # Same depot recycle case as GAT packing.
+                        memory.push(
+                            obs[agent_id],
+                            actions[agent_id],
+                            0.0,
+                            env._get_obs(dummy=True),
+                            True,
+                        )
+                    elif agent_id in additional_info["tasks_done"]:
                         memory.push(
                             obs[agent_id],
                             actions[agent_id],
