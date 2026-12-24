@@ -1,5 +1,5 @@
 import json
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
 from statistics import mean
 
@@ -100,27 +100,51 @@ def _eval_worker(args: tuple) -> ModelConfig:
     return config
 
 
+def evaluation_data_path(model_config: ModelConfig) -> Path:
+    return (
+        Path(__file__).parent.parent
+        / "data"
+        / "eval"
+        / model_config.get_model_dir_name()
+        / f"{model_config.get_params_string()}.json"
+    )
+
+
+def missing_robot_counts(model_config: ModelConfig, eval_robot_list: list[int]) -> list[int]:
+    data_path = evaluation_data_path(model_config)
+    if not data_path.exists():
+        return list(eval_robot_list)
+    with open(data_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    done = {int(key) for key in data}
+    return [count for count in eval_robot_list if count not in done]
+
+
+def terminate_evaluation_pool(executor: ProcessPoolExecutor) -> None:
+    """Stops evaluation worker processes so a cancelled run frees the CPUs."""
+    processes = list((getattr(executor, "_processes", None) or {}).values())
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+    for process in processes:
+        process.join(timeout=2)
+        if process.is_alive() and hasattr(process, "kill"):
+            process.kill()
+            process.join(timeout=1)
+
+
 def run_evaluation(
     model_configs: list[ModelConfig],
     eval_robot_list: list[int],
     num_simulations: int,
     num_processes: int,
+    on_progress=None,
+    should_stop=None,
 ) -> None:
     tasks = []
     for model_config in model_configs:
-        data_path = (
-            Path(__file__).parent.parent
-            / "data"
-            / "eval"
-            / model_config.get_model_dir_name()
-            / f"{model_config.get_params_string()}.json"
-        )
-        missing_num_robots = eval_robot_list
-        if data_path.exists():
-            with open(data_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            keys = map(int, data.keys())
-            missing_num_robots = list(set(eval_robot_list) - set(keys))
+        data_path = evaluation_data_path(model_config)
+        missing_num_robots = missing_robot_counts(model_config, eval_robot_list)
         env_params = model_config.get_env_params()
         env_params["step_limit"] = 5000
         for num_robots in missing_num_robots:
@@ -129,14 +153,48 @@ def run_evaluation(
             task_env_params["num_tasks"] = num_robots * 5
             tasks.append((model_config, task_env_params, num_simulations, data_path))
     eval_configs = []
+    total = len(tasks)
+    if on_progress is not None:
+        on_progress(0, total)
+    if total == 0:
+        return
 
-    with ProcessPoolExecutor(max_workers=num_processes) as executor:
+    executor = ProcessPoolExecutor(max_workers=num_processes)
+    futures = []
+    stopped = False
+    try:
         futures = [executor.submit(_eval_worker, task) for task in tasks]
-        for future in tqdm(
-            as_completed(futures), total=len(tasks), desc="Evaluating models"
-        ):
-            completed_config = future.result()
-            eval_configs.append(completed_config)
+        pending = set(futures)
+        with tqdm(total=total, desc="Evaluating models") as progress:
+            while pending:
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
+                done, pending = wait(
+                    pending, timeout=0.2, return_when=FIRST_COMPLETED
+                )
+                for future in done:
+                    try:
+                        completed_config = future.result()
+                    except Exception:
+                        if should_stop is not None and should_stop():
+                            stopped = True
+                            break
+                        raise
+                    eval_configs.append(completed_config)
+                    progress.update(1)
+                    if on_progress is not None:
+                        on_progress(len(eval_configs), total)
+                if stopped:
+                    break
+    finally:
+        if stopped or (should_stop is not None and should_stop()):
+            for future in futures:
+                future.cancel()
+            terminate_evaluation_pool(executor)
+            executor.shutdown(wait=False, cancel_futures=True)
+        else:
+            executor.shutdown(wait=True)
 
 
 if __name__ == "__main__":

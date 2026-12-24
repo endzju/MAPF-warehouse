@@ -249,7 +249,7 @@ def plot_delivery_throughput(
     fig_legend = plt.figure(figsize=(1, 1))
     fig_legend.legend(handles, labels, loc="center")
     plt.axis("off")
-    legend_path = results_path / "delivery_throughput_legend.png"
+    legend_path = results_path / "legend.png"
     fig_legend.savefig(str(legend_path), dpi=300, bbox_inches="tight")
 
     plt.close()

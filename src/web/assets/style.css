@@ -24,9 +24,9 @@ body {
 .navbar {
     display: flex;
     align-items: center;
-    gap: 28px;
+    gap: 16px;
     height: 56px;
-    padding: 0 20px;
+    padding: 0 16px;
     background: #1c1f24;
 }
 
@@ -40,15 +40,69 @@ body {
 .nav-links {
     display: flex;
     gap: 4px;
+    min-width: 0;
     overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.nav-links::-webkit-scrollbar {
+    display: none;
+}
+
+.nav-resources {
+    display: grid;
+    grid-template-columns: 96px 96px;
+    gap: 4px 10px;
+    margin-left: auto;
+    flex: 0 0 auto;
+    width: 202px;
+}
+
+.nav-resource {
+    width: 96px;
+}
+
+.nav-resource-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10px;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+
+.nav-resource-label {
+    color: #b7b2a8;
+    font-weight: 650;
+}
+
+.nav-resource-value {
+    color: #fffcf7;
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.nav-resource-track {
+    height: 3px;
+    margin-top: 3px;
+    border-radius: 999px;
+    background: #343a40;
+    overflow: hidden;
+}
+
+.nav-resource-fill {
+    height: 100%;
+    background: #3d9b6e;
 }
 
 .nav-links a {
     color: #d9d4ca;
     text-decoration: none;
-    padding: 6px 10px;
+    padding: 6px 8px;
     border-radius: 6px;
     font-size: 14px;
+    white-space: nowrap;
 }
 
 .nav-links a.active {
@@ -754,20 +808,177 @@ body {
     color: #b42318;
 }
 
-.training-page {
+.evaluation-page,
+.training-page,
+.plots-page {
     padding: 16px;
 }
 
-.training-page h1 {
+.evaluation-page h1,
+.training-page h1,
+.plots-page h1 {
     margin: 0;
     font-size: 28px;
     font-weight: 650;
 }
 
+.evaluation-subtext,
 .training-subtext {
     margin: 6px 0 16px;
     color: var(--muted);
     font-size: 15px;
+}
+
+.evaluation-split {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+
+.evaluation-right {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.evaluation-model-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: calc(100vh - 260px);
+    margin-top: 10px;
+    overflow: auto;
+}
+
+.evaluation-model-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.evaluation-model-tools .note {
+    margin: 0;
+}
+
+.evaluation-model-tools button,
+.evaluation-folder-bar button {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink);
+    background: #fff;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.evaluation-model-tools button:hover,
+.evaluation-folder-bar button:hover {
+    background: #f7f5f0;
+}
+
+.evaluation-folder {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #f7f5f0;
+    padding: 8px 10px;
+}
+
+.evaluation-folder-bar {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.evaluation-folder-bar details {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.evaluation-folder-actions {
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+}
+
+.evaluation-folder summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.evaluation-model-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.evaluation-model-list label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    line-height: 1.35;
+    word-break: break-all;
+}
+
+.evaluation-run .training-queue-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.evaluation-run .training-queue-name {
+    grid-column: 1 / -1;
+}
+
+.plots-metrics {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.plots-metrics label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+}
+
+.plots-show {
+    margin-top: 14px;
+}
+
+.plots-show button.start {
+    width: 100%;
+}
+
+.plots-results {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.plots-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.plots-legend {
+    max-width: min(100%, 900px);
+}
+
+.plots-chart {
+    width: 62%;
+    max-width: 62%;
 }
 
 .training-split {
@@ -889,12 +1100,185 @@ body {
     font-size: 14px;
 }
 
+.training-run-toolbar {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+}
+
+.training-run-buttons {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+    flex: 0 0 140px;
+    max-width: 140px;
+}
+
+.training-run-buttons button {
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 0;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+    color: #fffcf7;
+    cursor: pointer;
+}
+
+.training-run-buttons button.start {
+    background: #1f6b4a;
+}
+
+.training-queue-stop {
+    border: 0;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    color: #fffcf7;
+    background: #b42318;
+    cursor: pointer;
+}
+
+.training-queue-stop:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.training-queue-stop:disabled {
+    background: #d9d3c7;
+    color: #8a847a;
+    cursor: not-allowed;
+}
+
+.training-run-buttons button:hover:not(:disabled) {
+    filter: brightness(1.08);
+}
+
+.training-run-buttons button:disabled {
+    background: #d9d3c7;
+    color: #8a847a;
+    cursor: not-allowed;
+}
+
+.training-progress {
+    flex: 1 1 auto;
+    min-width: 140px;
+    margin-top: 0;
+    max-width: none;
+}
+
+.training-progress-text {
+    min-height: 24px;
+    font-size: 20px;
+    font-weight: 650;
+}
+
+.training-progress-track {
+    height: 8px;
+    margin-top: 8px;
+    border-radius: 999px;
+    background: #e4dfd4;
+    overflow: hidden;
+}
+
+.training-progress-fill {
+    height: 100%;
+    background: #1f6b4a;
+}
+
+.training-run .config-label {
+    margin-top: 0;
+}
+
+.training-max-concurrent {
+    flex: 0 0 140px;
+    max-width: 140px;
+}
+
+.training-queue-tools {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.training-queue-tools button {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--ink);
+    background: #fff;
+    cursor: pointer;
+}
+
+.training-queue-tools button:hover:not(:disabled) {
+    background: #f7f5f0;
+}
+
+.training-queue-tools button:disabled {
+    color: #8a847a;
+    background: #eeeae2;
+    cursor: not-allowed;
+}
+
+.training-queue {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.training-queue-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #f7f5f0;
+    font-size: 13px;
+}
+
+.training-queue-name {
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.training-queue-status {
+    color: var(--muted);
+}
+
+.training-queue-progress {
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+}
+
+.training-queue-row.running,
+.training-queue-row.stopping {
+    border-color: #1f6b4a;
+}
+
+.training-queue-row.error {
+    border-color: #b42318;
+}
+
 @media (max-width: 900px) {
+    .evaluation-split,
     .training-split,
     .training-fields,
     .training-add-row,
+    .training-run-buttons,
     .training-layer-head.cnn,
-    .training-layer-row.cnn {
+    .training-layer-row.cnn,
+    .training-queue-row {
         grid-template-columns: 1fr;
+    }
+
+    .training-run-toolbar {
+        flex-wrap: wrap;
     }
 }

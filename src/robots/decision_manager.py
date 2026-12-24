@@ -132,6 +132,9 @@ class DecisionManager:
         model_config.view_dims = self._infer_view_dims(
             state_dict, model_config.view_size, model_config.get_additional_input_size()
         )
+        reconstructed = model_config.get_params_string()
+        if name != reconstructed and name.startswith(f"{reconstructed}_"):
+            model_config.suffix = name[len(reconstructed) + 1 :]
         return model_config
 
     @staticmethod

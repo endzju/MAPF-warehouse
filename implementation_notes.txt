@@ -21,3 +21,11 @@ id w storageCell jest niepotrzebne
 
 depot nie ma metod, robot_manager zarządza robotami,
 depot jest tylko informacją dla magazynu jakim jest polem
+
+zdjęcia wykresów nie będą zapisywane ponieważ nie ma takiej potrzeby
+
+podgląd wykresu treningów przeniesiony do zakładki Plots
+
+do GAT trafią wszyscy sąsiedzi, łącznie z tymi, którzy są poza widokiem.
+
+dodany został podgląd obciążenia cpu/gpu/ram/vram

@@ -30,7 +30,7 @@ class ModelConfig:
 
     batch_size: int = 4096 * 4
     num_batches: int = 100
-    buffer_length: int = 1_000_000
+    buffer_length: int = 200_000
     target_update_interval: int = 60
     gamma: float = 0.95
     num_episodes: int = 1000

@@ -60,6 +60,18 @@ def test_missing_model_file_raises():
         DecisionManager("MLP_512", "does_not_exist.pth")
 
 
+def test_model_config_keeps_the_file_suffix():
+    from robots.decision_manager import MODELS_DIR
+
+    folder = "MLP_512_256"
+    file_name = "v7_r60_u30_l500000_s32768_b10_g0950_t3000_d0995_search1.pth"
+    if not (MODELS_DIR / folder / file_name).exists():
+        pytest.skip(f"Model not found: {folder}/{file_name}")
+    manager = DecisionManager(folder, file_name)
+    assert manager.model_config.suffix == "search1"
+    assert manager.model_config.get_model_path().name == file_name
+
+
 def test_configured_model_loads_and_returns_actions(decision_manager):
     config = decision_manager.model_config
     assert config.grid_size == (20, 20)

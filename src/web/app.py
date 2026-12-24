@@ -3,6 +3,8 @@ from pathlib import Path
 import dash
 from dash import Input, Output, callback, dcc, html, page_container
 
+from web.resource_usage import resource_view
+
 ROOT = Path(__file__).resolve().parent
 
 app = dash.Dash(
@@ -36,6 +38,12 @@ app.layout = html.Div(
             children=[
                 html.Span("MAPF Warehouse", className="brand"),
                 html.Nav(id="nav-links", className="nav-links"),
+                html.Div(
+                    id="nav-resources",
+                    className="nav-resources",
+                    children=resource_view(compact=True),
+                ),
+                dcc.Interval(id="nav-resource-interval", interval=1000, n_intervals=0),
             ],
         ),
         html.Main(page_container, className="page"),
@@ -46,6 +54,11 @@ app.layout = html.Div(
 @callback(Output("nav-links", "children"), Input("url", "pathname"))
 def render_nav(pathname: str):
     return _nav_links(pathname or "/")
+
+
+@callback(Output("nav-resources", "children"), Input("nav-resource-interval", "n_intervals"))
+def update_nav_resources(_n_intervals):
+    return resource_view(compact=True)
 
 
 def main() -> None:
