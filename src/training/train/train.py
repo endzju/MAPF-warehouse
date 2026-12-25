@@ -417,6 +417,27 @@ def train(
             print(f"(action: {action_time:.2f}s", end="")
             print(f", env step: {env_step_time:.2f}s", end="")
             print(f", memory push: {memory_push_time:.2f}s)", end="")
+
+        # Score the window and snapshot the policy that just played it,
+        # before this episode's gradient updates.
+        if (episode + 1) % best_model_window == 0:
+            start = episode - best_model_window + 1
+            stop = episode + 1
+            sum_delivery_time = sum(avg_delivery_times[start:stop])
+            sum_manhattan_distance = sum(avg_manhattan_times[start:stop])
+            avg_window_completed_tasks = (
+                sum(completed_tasks[start:stop]) / best_model_window
+            )
+            ratio = sum_manhattan_distance / (sum_delivery_time + 0.0001)
+            if (
+                avg_window_completed_tasks > best_completed_tasks
+                or avg_window_completed_tasks == best_completed_tasks
+                and ratio > best_ratio
+            ):
+                best_model = copy.deepcopy(policy_net).cpu()
+                best_completed_tasks = avg_window_completed_tasks
+                best_ratio = ratio
+
         optimize_tic = time.time()
         sample_time = 0
         policy_net.to(device)
@@ -446,25 +467,6 @@ def train(
             print(f", episode time: {time.time() - tic:.2f}s-", end="\r")
         tic = time.time()
         agent_brain.update_epsilon()
-
-        # Every {best_model_window} episodes check if trained model is new best model
-        if (episode + 1) % best_model_window == 0:
-            start = episode - best_model_window + 1
-            stop = episode + 1
-            sum_delivery_time = sum(avg_delivery_times[start:stop])
-            sum_manhattan_distance = sum(avg_manhattan_times[start:stop])
-            avg_window_completed_tasks = (
-                sum(completed_tasks[start:stop]) / best_model_window
-            )
-            ratio = sum_manhattan_distance / (sum_delivery_time + 0.0001)
-            if (
-                avg_window_completed_tasks > best_completed_tasks
-                or avg_window_completed_tasks == best_completed_tasks
-                and ratio > best_ratio
-            ):
-                best_model = copy.deepcopy(policy_net).cpu()
-                best_completed_tasks = avg_window_completed_tasks
-                best_ratio = ratio
 
         # Every {target_update_interval} episodes update Target Network and add model to history
         if (episode + 1) % target_update_interval == 0:
