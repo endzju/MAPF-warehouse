@@ -50,9 +50,27 @@ def run_experiments(force_train: bool = True, eval: bool = True):
         "gamma": [0.95],
         "float_goal_vector": [True],
     }
-    # v9_r60_u30_l500000_s65536_b30_g0950_t4000_d0995_search1 -> 55.6 tasks / 100 ticks, very good with large number of robots
+    # CNN_k3c16p1MLP_256 v9_r60_u30_l500000_s65536_b30_g0950_t4000_d0995_search1 -> 55.6 tasks / 100 ticks, very good with large number of robots
+    # CNN_k3c16p1MLP_512_v11_r60_u4_l500000_s65536_b25_g0950_t4000_d0995
     # v7_r60_u30_l500000_s32768_b10_g0950_t3000_d0995_search1
     variations = [
+        {
+            "model_class": [CNN],
+            "hidden_layers": [
+                {"mlp_layers": [512], "cnn_layers": [(3, 16, 1)]},
+            ],
+            "step_limit": [4000],
+            "num_batches": [25],
+            "gamma": [0.950],
+            "buffer_length": [500_000],
+            "suffix": ["best1"],
+            "batch_size": [4096 * 16],
+            "num_episodes": [1000],
+            "float_goal_vector": [True],
+            "num_robots": [60],
+            "target_update_interval": [4],
+            "view_size": [11],
+        },
         {
             "model_class": [MLP],
             "hidden_layers": [
@@ -69,7 +87,7 @@ def run_experiments(force_train: bool = True, eval: bool = True):
             "num_robots": [60],
             "target_update_interval": [30],
             "view_size": [7],
-        }
+        },
     ]
 
     # MLP 512 -

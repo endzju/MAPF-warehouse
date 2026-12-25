@@ -66,75 +66,21 @@ if __name__ == "__main__":
     # CONFIG
 
     config1 = {
-        "grid_size": (20, 20),
-        "step_limit": 1000,
-        "task_length": 5,
-        "device": torch.device("cpu"),
-        "model_class": MLP,
-        "hidden_layers": {"mlp_layers": [512]},
-        "view_size": 7,
-        "num_robots": 60,
-        "suffix": "sample1",
-        "batch_size": 4096 * 8,
-        "num_batches": 50,
-        "num_tasks": 3000,
-    }
-    config2 = {
-        "grid_size": (20, 20),
-        "step_limit": 5000,
-        "task_length": 5,
-        "device": torch.device("cpu"),
-        "model_class": CNN,
-        "hidden_layers": {"mlp_layers": [256], "cnn_layers": [(11, 16, 0)]},
-        "view_size": 11,
-        "num_robots": 60,
-        "suffix": "longer1",
-        "batch_size": 4096,
-        "num_batches": 50,
-        "num_tasks": 3000,
-        "buffer_length": 500_000,
-    }
-    config3 = {
-        "model_class": MLP,
-        "hidden_layers": {"mlp_layers": [512]},
-        "view_size": 7,
-        "num_batches": 50,
-        "batch_size": 4096 * 6,
-        "num_episodes": 1500,
-        "suffix": "fix5",
-        "step_limit": 900,
-        "target_update_interval": 60,
-        "buffer_length": 1_000_000,
-        "float_goal_vector": True,
-    }
-
-    config4 = {
-        "view_dims": 4,
-        "grid_size": (20, 20),
-        "step_limit": 4000,
-        "model_class": CNN,
-        "hidden_layers": {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
-        "view_size": 9,
-        "buffer_length": 500_000,
-        "num_robots": 60,
-        "target_update_interval": 10,
-        "suffix": "4dims",
-        "batch_size": 4096 * 4,
-        "num_batches": 30,
-    }
-
-    config5 = {
-        "model_class": [CNN],
+        "model_class": [MLP],
         "hidden_layers": [
-            {"cnn_layers": [(3, 16, 1)], "mlp_layers": [256]},
+            {"mlp_layers": [512]},
         ],
-        "view_size": [9],
-        "num_batches": [20],
-        "batch_size": [4096 * 4],
-        "suffix": ["search1"],
-        "target_update_interval": [30],
+        "step_limit": [3000],
+        "num_batches": [10],
+        "gamma": [0.950],
         "buffer_length": [500_000],
-        "step_limit": 4000,
+        "suffix": ["search1"],
+        "batch_size": [4096 * 8],
+        "num_episodes": [1000],
+        "float_goal_vector": [True],
+        "num_robots": [60],
+        "target_update_interval": [30],
+        "view_size": [7],
     }
 
     def_conf = {
@@ -142,7 +88,7 @@ if __name__ == "__main__":
         "device": torch.device("cpu"),
     }
 
-    config = {k: v[0] if isinstance(v, list) else v for k, v in config4.items()}
+    config = {k: v[0] if isinstance(v, list) else v for k, v in config1.items()}
 
     model_config = ModelConfig(**(def_conf | config))
     model = model_config.load_model().to("cpu")

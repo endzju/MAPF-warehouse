@@ -77,13 +77,22 @@ def evaluate(
         manhattan_delivery_times.append(avg_manhattan_delivery_time)
         delivery_times.append(avg_delivery_time)
 
-    movement_efficiency = sum(delivery_times) / sum(manhattan_delivery_times)
-    robot_throughput_per_100ticks = 100 / mean(delivery_times) * env.max_robots
+    avg_delivery_time = mean(delivery_times) if delivery_times else 0.0
+    manhattan_sum = sum(manhattan_delivery_times)
+    movement_efficiency = (
+        sum(delivery_times) / manhattan_sum if manhattan_sum else 0.0
+    )
+    # A hopeless policy can finish every episode with no completed delivery.
+    robot_throughput_per_100ticks = (
+        100 / avg_delivery_time * env.max_robots if avg_delivery_time else 0.0
+    )
     eval_results = {
         "manhattan_delivery_times": manhattan_delivery_times,
-        "avg_manhattan_delivery_time": mean(manhattan_delivery_times),
+        "avg_manhattan_delivery_time": (
+            mean(manhattan_delivery_times) if manhattan_delivery_times else 0.0
+        ),
         "delivery_times": delivery_times,
-        "avg_delivery_time": mean(delivery_times),
+        "avg_delivery_time": avg_delivery_time,
         "movement_efficiency": movement_efficiency,
         "robot_throughput_per_100ticks": robot_throughput_per_100ticks,
         "view_size": env.agent_view_size,
