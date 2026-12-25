@@ -3,6 +3,7 @@ from pathlib import Path
 import dash
 from dash import Input, Output, callback, dcc, html, page_container
 
+from web.orders_api import register_orders_api
 from web.resource_usage import resource_view
 
 ROOT = Path(__file__).resolve().parent
@@ -17,6 +18,7 @@ app = dash.Dash(
     update_title=None,
 )
 server = app.server
+register_orders_api(server)
 
 
 def _nav_links(pathname: str):

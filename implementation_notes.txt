@@ -1,12 +1,4 @@
-zamiana enum RobotStatus na:
 
-class RobotStatus(StrEnum):
-    MOVING = "MOVING"
-    WAITING = "WAITING"
-    ENTERING = "ENTERING"
-    LEAVING = "LEAVING"
-    PICKING = "PICKING"
-    DROPPING = "DROPPING"
 
 
 order manager ma 2 funkcje do anulowania orderu, powinnien zwracac bool
@@ -29,3 +21,50 @@ podgląd wykresu treningów przeniesiony do zakładki Plots
 do GAT trafią wszyscy sąsiedzi, łącznie z tymi, którzy są poza widokiem.
 
 dodany został podgląd obciążenia cpu/gpu/ram/vram
+
+w ewaluacji i wyświetlaniu wykresów dodano wybór ilości robotów.
+
+
+
+zamiana enum RobotStatus na:
+
+class RobotStatus(StrEnum):
+    MOVING = "MOVING"
+    WAITING = "WAITING"
+    ENTERING = "ENTERING"
+    LEAVING = "LEAVING"
+    PICKING = "PICKING"
+    DROPPING = "DROPPING"
+
+dodano enum 
+
+class RewardType(StrEnum):
+    WAIT = "WAIT"
+    GOOD_DIRECTION = "GOOD_DIRECTION"
+    BAD_DIRECTION = "BAD_DIRECTION"
+    COLLISION = "COLLISION"
+    GOAL = "GOAL", 
+
+class TaskStatus(StrEnum):
+    QUEUED = "QUEUED"
+    IN_PROGRESS = "IN_PROGRESS"
+    COMPLETED = "COMPLETED"
+    CANCELED = "CANCELED", 
+
+class GoalType(StrEnum):
+    PICK = "PICK"
+    DROP = "DROP"
+    LEAVE = "LEAVE"
+
+,
+OperationType (do konfiguracji i zapisu pliku konfiguracji .json)     ENTER = "ENTER"
+    LEAVE = "LEAVE"
+    BASE_SHELL_INTERACTION = "BASE_SHELL_INTERACTION"
+    PER_LEVEL_SHELL_INTERACTION = "PER_LEVEL_SHELL_INTERACTION"
+    MOVE = "MOVE" 
+
+
+    class PlacementStrategy(StrEnum):
+    RANDOM = "RANDOM"
+    CLOSEST = "CLOSEST"
+    EVENLY = "EVENLY"

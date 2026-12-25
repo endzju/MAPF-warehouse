@@ -10,7 +10,7 @@ from pathlib import Path
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from training.train.plots import plot_colors, plot_lines
+from training.train.plots import plot_colors, plot_lines, plot_markers
 from web.evaluation_form import (
     DEFAULT_ROBOT_COUNTS,
     list_trained_models,
@@ -89,7 +89,10 @@ def _load_series(
                 continue
             if robots not in wanted:
                 continue
-            if "movement_efficiency" not in info or "robot_throughput_per_100ticks" not in info:
+            if (
+                "movement_efficiency" not in info
+                or "robot_throughput_per_100ticks" not in info
+            ):
                 continue
             points.append((robots, info))
         if not points:
@@ -119,13 +122,16 @@ def _metric_image(
         y = [value_of(info) for _robots, info in item["points"]]
         color = plot_colors[index % len(plot_colors)]
         linestyle = plot_lines[(index // len(plot_colors)) % len(plot_lines)]
+        marker = plot_markers[
+            (index // len(plot_colors) // len(plot_lines)) % len(plot_markers)
+        ]
         axes.plot(
             x,
             y,
             label=item["name"],
             color=color,
             linestyle=linestyle,
-            marker="o",
+            marker=marker,
         )
         if mark_max and y:
             current_max = max(y)
@@ -165,7 +171,9 @@ def _legend_image(series: list[dict]) -> str:
             label=item["name"],
             color=plot_colors[index % len(plot_colors)],
             linestyle=plot_lines[(index // len(plot_colors)) % len(plot_lines)],
-            marker="o",
+            marker=plot_markers[
+                (index // len(plot_colors) // len(plot_lines)) % len(plot_markers)
+            ],
         )
     legend = figure.legend(
         *axes.get_legend_handles_labels(),

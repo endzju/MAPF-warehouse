@@ -26,6 +26,23 @@ plot_lines = [
     "-.",
 ]
 
+plot_markers = [
+    None,
+    "o",
+    "s",
+    "^",
+    "v",
+    "D",
+    "P",
+    "X",
+    "*",
+    "p",
+    "h",
+    "8",
+    "<",
+    ">",
+]
+
 
 def plot_avg_completed_tasks_percentage(
     avg_completed_tasks: list[int],
@@ -160,7 +177,10 @@ def plot_delivery_efficiency(
             label=model_name,
             color=plot_colors[i % len(plot_colors)],
             linestyle=plot_lines[(i // len(plot_colors)) % len(plot_lines)],
-            marker="o",
+            marker=plot_markers[
+                (i // (len(plot_colors) * len(plot_lines))) % len(plot_markers)
+            ],
+            # marker="o",
         )
 
     plt.xlabel("Number of Robots")
@@ -211,6 +231,11 @@ def plot_delivery_throughput(
 
         cur_color = plot_colors[i % len(plot_colors)]
         cur_linestyle = plot_lines[(i // len(plot_colors)) % len(plot_lines)]
+        cur_marker = (
+            plot_markers[
+                (i // (len(plot_colors) * len(plot_lines))) % len(plot_markers)
+            ],
+        )
 
         plt.plot(
             x,
@@ -218,7 +243,8 @@ def plot_delivery_throughput(
             label=model_name,
             color=cur_color,
             linestyle=cur_linestyle,
-            marker="o",
+            marker=cur_marker,
+            # marker="o",
         )
         if cur_max_y == max_y:
             plt.axhline(y=max_y, linestyle=cur_linestyle, color=cur_color)
