@@ -51,146 +51,25 @@ def run_experiments(force_train: bool = True, eval: bool = True):
         "float_goal_vector": [True],
     }
     # v9_r60_u30_l500000_s65536_b30_g0950_t4000_d0995_search1 -> 55.6 tasks / 100 ticks, very good with large number of robots
-
+    # v7_r60_u30_l500000_s32768_b10_g0950_t3000_d0995_search1
     variations = [
         {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [GAT],
+            "model_class": [MLP],
             "hidden_layers": [
-                {
-                    "central_mlp": [512],
-                    "neighbor_mlp": [512],
-                    "num_heads": 4,
-                    "attention_size": 512,
-                    "output_mlp": [512],
-                },
+                {"mlp_layers": [512]},
             ],
-            "view_size": [9],
-            "buffer_length": [4000],
-            "num_robots": [60],
-            "target_update_interval": [5],
-            "suffix": [""],
-            "batch_size": [1024],
-            "num_batches": [15],
+            "step_limit": [3000],
+            "num_batches": [10],
+            "gamma": [0.950],
+            "buffer_length": [500_000],
+            "suffix": ["search1"],
+            "batch_size": [4096 * 8],
+            "num_episodes": [1000],
             "float_goal_vector": [True],
-        },
-        {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [GAT],
-            "hidden_layers": [
-                {
-                    "central_mlp": [256],
-                    "neighbor_mlp": [256],
-                    "num_heads": 4,
-                    "attention_size": 256,
-                    "output_mlp": [256],
-                },
-            ],
-            "view_size": [9],
-            "buffer_length": [4000],
             "num_robots": [60],
-            "target_update_interval": [2, 4, 6, 8, 10],
-            "suffix": [""],
-            "batch_size": [1024],
-            "num_batches": [15],
-            "float_goal_vector": [True],
-        },
-        {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [GAT],
-            "hidden_layers": [
-                {
-                    "central_mlp": [256],
-                    "neighbor_mlp": [256],
-                    "num_heads": 4,
-                    "attention_size": 256,
-                    "output_mlp": [256],
-                },
-            ],
-            "view_size": [9],
-            "buffer_length": [4000],
-            "num_robots": [60],
-            "target_update_interval": [5],
-            "suffix": [""],
-            "batch_size": [1024],
-            "num_batches": [5, 10, 15, 20, 25],
-            "float_goal_vector": [True],
-        },
-        {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [GAT],
-            "hidden_layers": [
-                {
-                    "central_mlp": [256],
-                    "neighbor_mlp": [256],
-                    "num_heads": 4,
-                    "attention_size": 256,
-                    "output_mlp": [256],
-                },
-            ],
-            "view_size": [9],
-            "buffer_length": [4000],
-            "num_robots": [60],
-            "target_update_interval": [5],
-            "suffix": [""],
-            "batch_size": [2048],
-            "num_batches": [5, 10, 15],
-            "float_goal_vector": [True],
-        },
-        {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [GAT],
-            "hidden_layers": [
-                {
-                    "central_mlp": [256],
-                    "neighbor_mlp": [256],
-                    "num_heads": 4,
-                    "attention_size": 256,
-                    "output_mlp": [256],
-                },
-            ],
-            "view_size": [9],
-            "buffer_length": [4000],
-            "num_robots": [60],
-            "target_update_interval": [5],
-            "suffix": [""],
-            "batch_size": [1024],
-            "num_batches": [15],
-            "float_goal_vector": [True, False],
-        },
-        {
-            "view_dims": [4],
-            "grid_size": [(20, 20)],
-            "step_limit": [4000],
-            "model_class": [GAT],
-            "hidden_layers": [
-                {
-                    "central_mlp": [1024],
-                    "neighbor_mlp": [1024],
-                    "num_heads": 4,
-                    "attention_size": 1024,
-                    "output_mlp": [1024],
-                },
-            ],
-            "view_size": [9],
-            "buffer_length": [4000],
-            "num_robots": [60],
-            "target_update_interval": [5],
-            "suffix": [""],
-            "batch_size": [1024],
-            "num_batches": [15],
-            "float_goal_vector": [True],
-        },
+            "target_update_interval": [30],
+            "view_size": [7],
+        }
     ]
 
     # MLP 512 -
@@ -224,8 +103,8 @@ def run_experiments(force_train: bool = True, eval: bool = True):
     # num_batches           ~15 lower num, higher size.
 
     # best models:
-    # CNN_k3c16p1MLP_512 v9_r60_u30_l500000_s16384_b20_g0950_t4000_d0995_search1 -> 54.5 tasks / 100 ticks, very good with large number of robots
-    # v9_r60_u30_l500000_s65536_b30_g0950_t4000_d0995_search1 -> 55.6 tasks / 100 ticks, very good with large number of robots
+    # CNN_k3c16p1MLP_256 v9_r60_u30_l500000_s16384_b20_g0950_t4000_d0995_search1 -> 54.5 tasks / 100 ticks, very good with large number of robots
+    # CNN_k3c16p1MLP_256 v9_r60_u30_l500000_s65536_b30_g0950_t4000_d0995_search1 -> 55.6 tasks / 100 ticks, very good with large number of robots
 
     for var in variations:
         grid = base_params.copy()

@@ -26,8 +26,13 @@ def run_simulation(
     while not (terminated or truncated):
         # 0=UP, 1=RIGHT, 2=DOWN, 3=LEFT, 4=WAIT
         positions = {agent.id: agent.pos for agent in env.agents}
+        goals = {
+            agent.id: agent.goal_pos
+            for agent in env.agents
+            if agent.goal_pos is not None
+        }
         actions = dqn_agent.get_actions(
-            observations, device="cpu", positions=positions
+            observations, device="cpu", positions=positions, goals=goals
         )
         observations, _, terminated, truncated, _ = env.step(actions)
 

@@ -6,6 +6,7 @@ from web.training_form import (
     ENV_DEFAULTS,
     add_block,
     add_cnn_layer,
+    add_gnn_cnn_layer,
     add_gnn_mlp_layer,
     add_mlp_layer,
     can_add,
@@ -14,6 +15,7 @@ from web.training_form import (
     parse_training_request,
     remove_block,
     remove_cnn_layer,
+    remove_gnn_cnn_layer,
     remove_gnn_mlp_layer,
     remove_mlp_layer,
     with_layer_values,
@@ -476,6 +478,67 @@ def _mlp_block(layers: list, visible: bool):
     )
 
 
+def _gnn_cnn_section(layers: list):
+    layers = layers or [{"kernel": 3, "channels": 16, "padding": 1}]
+    rows = [
+        html.Div(
+            className="training-layer-row cnn",
+            children=[
+                html.Span(f"Layer {index + 1}", className="training-layer-name"),
+                _layer_input(
+                    {"type": "train-gnn-cnn-kernel", "index": index},
+                    layer.get("kernel"),
+                    "Kernel",
+                    min_value=1,
+                ),
+                _layer_input(
+                    {"type": "train-gnn-cnn-channels", "index": index},
+                    layer.get("channels"),
+                    "Channels",
+                    min_value=1,
+                ),
+                _layer_input(
+                    {"type": "train-gnn-cnn-padding", "index": index},
+                    layer.get("padding"),
+                    "Padding",
+                    min_value=0,
+                ),
+                html.Button(
+                    "Remove",
+                    id={"type": "train-remove-gnn-cnn-layer", "index": index},
+                    className="training-remove",
+                    n_clicks=0,
+                    disabled=len(layers) <= 1,
+                ),
+            ],
+        )
+        for index, layer in enumerate(layers)
+    ]
+    return html.Div(
+        className="training-gnn-section",
+        children=[
+            html.H4("Central CNN"),
+            html.Div(
+                className="training-layer-head cnn",
+                children=[
+                    html.Span(),
+                    html.Span("Kernel"),
+                    html.Span("Channels"),
+                    html.Span("Padding"),
+                    html.Span(),
+                ],
+            ),
+            *rows,
+            html.Button(
+                "Add convolution layer",
+                id="train-add-gnn-cnn-layer",
+                className="training-add",
+                n_clicks=0,
+            ),
+        ],
+    )
+
+
 def _gnn_block(config: dict, visible: bool):
     return html.Div(
         className="training-block" if visible else "training-block hidden",
@@ -498,6 +561,7 @@ def _gnn_block(config: dict, visible: bool):
                     ),
                 ],
             ),
+            _gnn_cnn_section(config.get("cnn_layers") or []),
             _gnn_mlp_section(
                 "Central MLP",
                 "central",
@@ -596,6 +660,9 @@ def _current_architecture(
     gnn_output,
     gnn_heads,
     gnn_attention,
+    gnn_cnn_kernels,
+    gnn_cnn_channels,
+    gnn_cnn_paddings,
 ):
     return with_layer_values(
         architecture or empty_architecture(),
@@ -608,6 +675,9 @@ def _current_architecture(
         gnn_output=gnn_output,
         gnn_heads=gnn_heads,
         gnn_attention=gnn_attention,
+        gnn_cnn_kernels=gnn_cnn_kernels,
+        gnn_cnn_channels=gnn_cnn_channels,
+        gnn_cnn_paddings=gnn_cnn_paddings,
     )
 
 
@@ -634,11 +704,13 @@ def _clicks_value():
     Input("train-remove-gnn", "n_clicks"),
     Input("train-add-mlp-layer", "n_clicks"),
     Input("train-add-cnn-layer", "n_clicks"),
+    Input("train-add-gnn-cnn-layer", "n_clicks"),
     Input("train-add-gnn-central-layer", "n_clicks"),
     Input("train-add-gnn-neighbor-layer", "n_clicks"),
     Input("train-add-gnn-output-layer", "n_clicks"),
     Input({"type": "train-remove-mlp-layer", "index": ALL}, "n_clicks"),
     Input({"type": "train-remove-cnn-layer", "index": ALL}, "n_clicks"),
+    Input({"type": "train-remove-gnn-cnn-layer", "index": ALL}, "n_clicks"),
     Input({"type": "train-remove-gnn-central-layer", "index": ALL}, "n_clicks"),
     Input({"type": "train-remove-gnn-neighbor-layer", "index": ALL}, "n_clicks"),
     Input({"type": "train-remove-gnn-output-layer", "index": ALL}, "n_clicks"),
@@ -647,6 +719,9 @@ def _clicks_value():
     State({"type": "train-cnn-kernel", "index": ALL}, "value"),
     State({"type": "train-cnn-channels", "index": ALL}, "value"),
     State({"type": "train-cnn-padding", "index": ALL}, "value"),
+    State({"type": "train-gnn-cnn-kernel", "index": ALL}, "value"),
+    State({"type": "train-gnn-cnn-channels", "index": ALL}, "value"),
+    State({"type": "train-gnn-cnn-padding", "index": ALL}, "value"),
     State({"type": "train-gnn-central-neurons", "index": ALL}, "value"),
     State({"type": "train-gnn-neighbor-neurons", "index": ALL}, "value"),
     State({"type": "train-gnn-output-neurons", "index": ALL}, "value"),
@@ -664,11 +739,13 @@ def edit_architecture(
     _remove_gnn,
     _add_mlp_layer,
     _add_cnn_layer,
+    _add_gnn_cnn_layer,
     _add_gnn_central,
     _add_gnn_neighbor,
     _add_gnn_output,
     _remove_mlp_layers,
     _remove_cnn_layers,
+    _remove_gnn_cnn_layers,
     _remove_gnn_central,
     _remove_gnn_neighbor,
     _remove_gnn_output,
@@ -677,6 +754,9 @@ def edit_architecture(
     cnn_kernels,
     cnn_channels,
     cnn_paddings,
+    gnn_cnn_kernels,
+    gnn_cnn_channels,
+    gnn_cnn_paddings,
     gnn_central,
     gnn_neighbor,
     gnn_output,
@@ -698,6 +778,9 @@ def edit_architecture(
         gnn_output,
         gnn_heads,
         gnn_attention,
+        gnn_cnn_kernels,
+        gnn_cnn_channels,
+        gnn_cnn_paddings,
     )
     triggered = ctx.triggered_id
     if triggered == "train-add-mlp":
@@ -718,6 +801,8 @@ def edit_architecture(
         updated = add_mlp_layer(updated)
     elif triggered == "train-add-cnn-layer":
         updated = add_cnn_layer(updated)
+    elif triggered == "train-add-gnn-cnn-layer":
+        updated = add_gnn_cnn_layer(updated)
     elif triggered == "train-add-gnn-central-layer":
         updated = add_gnn_mlp_layer(updated, "central_mlp")
     elif triggered == "train-add-gnn-neighbor-layer":
@@ -731,6 +816,8 @@ def edit_architecture(
             updated = remove_mlp_layer(updated, index)
         elif kind == "train-remove-cnn-layer":
             updated = remove_cnn_layer(updated, index)
+        elif kind == "train-remove-gnn-cnn-layer":
+            updated = remove_gnn_cnn_layer(updated, index)
         elif kind == "train-remove-gnn-central-layer":
             updated = remove_gnn_mlp_layer(updated, "central_mlp", index)
         elif kind == "train-remove-gnn-neighbor-layer":
@@ -852,6 +939,9 @@ def _run_view():
     State({"type": "train-cnn-kernel", "index": ALL}, "value"),
     State({"type": "train-cnn-channels", "index": ALL}, "value"),
     State({"type": "train-cnn-padding", "index": ALL}, "value"),
+    State({"type": "train-gnn-cnn-kernel", "index": ALL}, "value"),
+    State({"type": "train-gnn-cnn-channels", "index": ALL}, "value"),
+    State({"type": "train-gnn-cnn-padding", "index": ALL}, "value"),
     State({"type": "train-gnn-central-neurons", "index": ALL}, "value"),
     State({"type": "train-gnn-neighbor-neurons", "index": ALL}, "value"),
     State({"type": "train-gnn-output-neurons", "index": ALL}, "value"),
@@ -885,6 +975,9 @@ def control_training(
     cnn_kernels,
     cnn_channels,
     cnn_paddings,
+    gnn_cnn_kernels,
+    gnn_cnn_channels,
+    gnn_cnn_paddings,
     gnn_central,
     gnn_neighbor,
     gnn_output,
@@ -921,6 +1014,9 @@ def control_training(
                     "gnn_output": gnn_output,
                     "gnn_heads": gnn_heads,
                     "gnn_attention": gnn_attention,
+                    "gnn_cnn_kernels": gnn_cnn_kernels,
+                    "gnn_cnn_channels": gnn_cnn_channels,
+                    "gnn_cnn_paddings": gnn_cnn_paddings,
                     "warehouse": warehouse,
                     "step_limit": step_limit,
                     "max_robots": max_robots,

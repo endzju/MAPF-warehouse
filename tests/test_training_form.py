@@ -51,6 +51,9 @@ def test_architecture_allows_one_mlp_one_cnn_or_one_gnn():
 
     gnn = add_block(architecture, "gnn")
     assert gnn["gnn"] is True
+    assert gnn["gnn_config"]["cnn_layers"] == [
+        {"kernel": 3, "channels": 16, "padding": 1}
+    ]
     assert not can_add(gnn, "mlp")
     assert not can_add(gnn, "cnn")
     assert not can_add(gnn, "cnn_mlp")
@@ -109,4 +112,7 @@ def test_hidden_layers_follow_the_built_architecture():
     gnn = add_block(empty_architecture(), "gnn")
     kind, hidden = hidden_layers_from_architecture(gnn)
     assert kind == "gnn"
+    assert hidden["cnn_layers"] == [(3, 16, 1)]
+    assert hidden["central_mlp"] == [256]
+    assert hidden["neighbor_mlp"] == [256]
     assert hidden["num_heads"] == 4

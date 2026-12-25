@@ -133,6 +133,13 @@ class GATReplayBuffer(ReplayBuffer):
         )
         self.next_positions = np.zeros_like(self.positions)
 
+        # Cele agentów (x, y)
+        self.goals = np.zeros(
+            (capacity, num_agents, 2),
+            dtype=np.float32,
+        )
+        self.next_goals = np.zeros_like(self.goals)
+
         # Akcje, nagrody i zakończenie dla każdego agenta
         self.actions = np.zeros(
             (capacity, num_agents),
@@ -165,11 +172,13 @@ class GATReplayBuffer(ReplayBuffer):
         self.views[idx] = state["views"]
         self.additional_inputs[idx] = state["additional_inputs"]
         self.positions[idx] = state["positions"]
+        self.goals[idx] = state["goals"]
         self.active[idx] = state["active"]
 
         self.next_views[idx] = next_state["views"]
         self.next_additional_inputs[idx] = next_state["additional_inputs"]
         self.next_positions[idx] = next_state["positions"]
+        self.next_goals[idx] = next_state["goals"]
         self.next_active[idx] = next_state["active"]
 
         self.actions[idx] = actions
@@ -190,11 +199,13 @@ class GATReplayBuffer(ReplayBuffer):
             self.views[idxs],
             self.additional_inputs[idxs],
             self.positions[idxs],
+            self.goals[idxs],
             self.active[idxs],
             ################
             self.next_views[idxs],
             self.next_additional_inputs[idxs],
             self.next_positions[idxs],
+            self.next_goals[idxs],
             self.next_active[idxs],
         )
 
@@ -208,11 +219,13 @@ class GATReplayBuffer(ReplayBuffer):
             views_np,
             additional_inputs_np,
             positions_np,
+            goals_np,
             active_np,
             ################
             next_views_np,
             next_additional_inputs_np,
             next_positions_np,
+            next_goals_np,
             next_active_np,
         ) = batch
 
@@ -229,7 +242,8 @@ class GATReplayBuffer(ReplayBuffer):
             device, non_blocking=True
         )
         positions = torch.from_numpy(positions_np).to(device, non_blocking=True)
-        edge_features = build_edge_features(positions)
+        goals = torch.from_numpy(goals_np).to(device, non_blocking=True)
+        edge_features = build_edge_features(positions, goals)
 
         next_active = (
             torch.from_numpy(next_active_np).to(device, non_blocking=True).bool()
@@ -241,7 +255,8 @@ class GATReplayBuffer(ReplayBuffer):
         next_positions = torch.from_numpy(next_positions_np).to(
             device, non_blocking=True
         )
-        next_edge_features = build_edge_features(next_positions)
+        next_goals = torch.from_numpy(next_goals_np).to(device, non_blocking=True)
+        next_edge_features = build_edge_features(next_positions, next_goals)
 
         return (
             actions,

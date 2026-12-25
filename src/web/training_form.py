@@ -14,6 +14,7 @@ from web.config_form import (
 DEFAULT_MLP_NEURONS = 256
 DEFAULT_CNN_LAYER = {"kernel": 3, "channels": 16, "padding": 1}
 DEFAULT_GNN = {
+    "cnn_layers": [deepcopy(DEFAULT_CNN_LAYER)],
     "central_mlp": [256],
     "neighbor_mlp": [256],
     "num_heads": 4,
@@ -139,6 +140,31 @@ def remove_cnn_layer(architecture: dict, index: int) -> dict:
     return updated
 
 
+def add_gnn_cnn_layer(architecture: dict) -> dict:
+    updated = deepcopy(architecture)
+    if updated.get("gnn"):
+        config = deepcopy(updated.get("gnn_config") or DEFAULT_GNN)
+        config["cnn_layers"] = [
+            *(_cnn_layer_dicts(config.get("cnn_layers")) or [deepcopy(DEFAULT_CNN_LAYER)]),
+            deepcopy(DEFAULT_CNN_LAYER),
+        ]
+        updated["gnn_config"] = config
+    return updated
+
+
+def remove_gnn_cnn_layer(architecture: dict, index: int) -> dict:
+    updated = deepcopy(architecture)
+    if not updated.get("gnn"):
+        return updated
+    config = deepcopy(updated.get("gnn_config") or DEFAULT_GNN)
+    layers = _cnn_layer_dicts(config.get("cnn_layers"))
+    if 0 <= index < len(layers) and len(layers) > 1:
+        del layers[index]
+        config["cnn_layers"] = layers
+        updated["gnn_config"] = config
+    return updated
+
+
 def add_gnn_mlp_layer(architecture: dict, key: str) -> dict:
     updated = deepcopy(architecture)
     if not updated.get("gnn") or key not in {"central_mlp", "neighbor_mlp", "output_mlp"}:
@@ -173,6 +199,9 @@ def with_layer_values(
     gnn_output: list | None = None,
     gnn_heads=None,
     gnn_attention=None,
+    gnn_cnn_kernels: list | None = None,
+    gnn_cnn_channels: list | None = None,
+    gnn_cnn_paddings: list | None = None,
 ) -> dict:
     """Copies typed layer values onto the architecture, keeping defaults if empty."""
     updated = deepcopy(architecture)
@@ -181,26 +210,15 @@ def with_layer_values(
             _int_or(value, DEFAULT_MLP_NEURONS) for value in mlp_layers
         ]
     if updated.get("cnn") and cnn_kernels is not None:
-        kernels = cnn_kernels or []
-        channels = cnn_channels or []
-        paddings = cnn_paddings or []
-        count = max(len(kernels), len(channels), len(paddings), 1)
-        layers = []
-        for index in range(count):
-            layers.append(
-                {
-                    "kernel": _int_or(_at(kernels, index), DEFAULT_CNN_LAYER["kernel"]),
-                    "channels": _int_or(
-                        _at(channels, index), DEFAULT_CNN_LAYER["channels"]
-                    ),
-                    "padding": _int_or(
-                        _at(paddings, index), DEFAULT_CNN_LAYER["padding"]
-                    ),
-                }
-            )
-        updated["cnn_layers"] = layers
+        updated["cnn_layers"] = _cnn_layers_from_inputs(
+            cnn_kernels, cnn_channels, cnn_paddings
+        )
     if updated.get("gnn"):
         config = deepcopy(updated.get("gnn_config") or DEFAULT_GNN)
+        if gnn_cnn_kernels is not None:
+            config["cnn_layers"] = _cnn_layers_from_inputs(
+                gnn_cnn_kernels, gnn_cnn_channels, gnn_cnn_paddings
+            )
         if gnn_central is not None:
             config["central_mlp"] = [
                 _int_or(value, DEFAULT_MLP_NEURONS) for value in gnn_central
@@ -221,6 +239,59 @@ def with_layer_values(
             )
         updated["gnn_config"] = config
     return updated
+
+
+def _cnn_layers_from_inputs(kernels, channels, paddings) -> list[dict]:
+    kernels = kernels or []
+    channels = channels or []
+    paddings = paddings or []
+    count = max(len(kernels), len(channels), len(paddings), 1)
+    layers = []
+    for index in range(count):
+        layers.append(
+            {
+                "kernel": _int_or(_at(kernels, index), DEFAULT_CNN_LAYER["kernel"]),
+                "channels": _int_or(
+                    _at(channels, index), DEFAULT_CNN_LAYER["channels"]
+                ),
+                "padding": _int_or(
+                    _at(paddings, index), DEFAULT_CNN_LAYER["padding"]
+                ),
+            }
+        )
+    return layers
+
+
+def _cnn_layer_dicts(layers) -> list[dict]:
+    result = []
+    for layer in layers or []:
+        if isinstance(layer, dict):
+            result.append(
+                {
+                    "kernel": int(layer.get("kernel", DEFAULT_CNN_LAYER["kernel"])),
+                    "channels": int(
+                        layer.get("channels", DEFAULT_CNN_LAYER["channels"])
+                    ),
+                    "padding": int(layer.get("padding", DEFAULT_CNN_LAYER["padding"])),
+                }
+            )
+        else:
+            kernel, channels, padding = layer
+            result.append(
+                {
+                    "kernel": int(kernel),
+                    "channels": int(channels),
+                    "padding": int(padding),
+                }
+            )
+    return result
+
+
+def _cnn_layer_tuples(layers) -> list[tuple[int, int, int]]:
+    return [
+        (layer["kernel"], layer["channels"], layer["padding"])
+        for layer in _cnn_layer_dicts(layers or [DEFAULT_CNN_LAYER])
+    ]
 
 
 def _at(values: list, index: int):
@@ -249,6 +320,9 @@ def hidden_layers_from_architecture(architecture: dict) -> tuple[str, dict]:
     if architecture.get("gnn"):
         config = architecture.get("gnn_config") or DEFAULT_GNN
         return "gnn", {
+            "cnn_layers": _cnn_layer_tuples(
+                config.get("cnn_layers") or DEFAULT_GNN["cnn_layers"]
+            ),
             "central_mlp": list(config.get("central_mlp") or DEFAULT_GNN["central_mlp"]),
             "neighbor_mlp": list(
                 config.get("neighbor_mlp") or DEFAULT_GNN["neighbor_mlp"]
@@ -261,10 +335,9 @@ def hidden_layers_from_architecture(architecture: dict) -> tuple[str, dict]:
         }
     hidden_layers: dict = {}
     if architecture.get("cnn"):
-        hidden_layers["cnn_layers"] = [
-            (int(layer["kernel"]), int(layer["channels"]), int(layer["padding"]))
-            for layer in architecture.get("cnn_layers") or [DEFAULT_CNN_LAYER]
-        ]
+        hidden_layers["cnn_layers"] = _cnn_layer_tuples(
+            architecture.get("cnn_layers") or [DEFAULT_CNN_LAYER]
+        )
         hidden_layers["mlp_layers"] = list(architecture.get("mlp_layers") or [])
         return "cnn", hidden_layers
     hidden_layers["mlp_layers"] = list(
@@ -317,6 +390,9 @@ def parse_training_request(values: dict) -> dict:
         gnn_output=values.get("gnn_output"),
         gnn_heads=values.get("gnn_heads"),
         gnn_attention=values.get("gnn_attention"),
+        gnn_cnn_kernels=values.get("gnn_cnn_kernels"),
+        gnn_cnn_channels=values.get("gnn_cnn_channels"),
+        gnn_cnn_paddings=values.get("gnn_cnn_paddings"),
     )
     model_kind, hidden_layers = hidden_layers_from_architecture(architecture)
     layout = warehouse_training_layout(values.get("warehouse"))

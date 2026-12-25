@@ -36,6 +36,14 @@ def _agent_positions(env: MultiRobotGridEnv) -> dict[int, tuple[int, int]]:
     return {agent.id: agent.pos for agent in env.agents}
 
 
+def _agent_goals(env: MultiRobotGridEnv) -> dict[int, tuple[int, int]]:
+    return {
+        agent.id: agent.goal_pos
+        for agent in env.agents
+        if agent.goal_pos is not None
+    }
+
+
 def _empty_gat_state(num_agents, view_shape, additional_input_size):
     return {
         "views": np.zeros((num_agents, *view_shape), dtype=np.float32),
@@ -43,15 +51,18 @@ def _empty_gat_state(num_agents, view_shape, additional_input_size):
             (num_agents, additional_input_size), dtype=np.float32
         ),
         "positions": np.zeros((num_agents, 2), dtype=np.float32),
+        "goals": np.zeros((num_agents, 2), dtype=np.float32),
         "active": np.zeros(num_agents, dtype=np.bool_),
     }
 
 
-def _fill_gat_agent(state, agent_id, obs, position):
+def _fill_gat_agent(state, agent_id, obs, position, goal):
     state["views"][agent_id] = obs["view"]
     state["additional_inputs"][agent_id] = obs["additional_input"]
     if position is not None:
         state["positions"][agent_id] = position
+    if goal is not None:
+        state["goals"][agent_id] = goal
     state["active"][agent_id] = True
 
 
@@ -64,6 +75,8 @@ def build_gat_transition(
     additional_info,
     current_positions,
     next_positions,
+    current_goals,
+    next_goals,
     dummy_obs,
     num_agents,
     view_shape,
@@ -110,7 +123,13 @@ def build_gat_transition(
         else:
             continue
 
-        _fill_gat_agent(state, agent_id, agent_obs, current_positions.get(agent_id))
+        _fill_gat_agent(
+            state,
+            agent_id,
+            agent_obs,
+            current_positions.get(agent_id),
+            current_goals.get(agent_id),
+        )
         joint_actions[agent_id] = actions[agent_id]
         joint_rewards[agent_id] = reward
         joint_dones[agent_id] = float(done)
@@ -121,6 +140,7 @@ def build_gat_transition(
                 agent_id,
                 next_agent_obs,
                 next_positions.get(agent_id),
+                next_goals.get(agent_id),
             )
         else:
             next_state["views"][agent_id] = next_agent_obs["view"]
@@ -129,12 +149,20 @@ def build_gat_transition(
             ]
             if agent_id in next_positions:
                 next_state["positions"][agent_id] = next_positions[agent_id]
+            if agent_id in next_goals:
+                next_state["goals"][agent_id] = next_goals[agent_id]
 
     # Keep the next-step graph complete, including agents that were inactive now.
     for agent_id, agent_obs in next_obs.items():
         if agent_id >= num_agents or next_state["active"][agent_id]:
             continue
-        _fill_gat_agent(next_state, agent_id, agent_obs, next_positions.get(agent_id))
+        _fill_gat_agent(
+            next_state,
+            agent_id,
+            agent_obs,
+            next_positions.get(agent_id),
+            next_goals.get(agent_id),
+        )
 
     return state, joint_actions, joint_rewards, next_state, joint_dones
 
@@ -301,8 +329,12 @@ def train(
             action_tic = time.time()
             # Snapshot positions before acting so GAT edges match the current graph.
             current_positions = _agent_positions(env)
+            current_goals = _agent_goals(env)
             actions = agent_brain.get_actions(
-                obs_dict=obs, device="cpu", positions=current_positions
+                obs_dict=obs,
+                device="cpu",
+                positions=current_positions,
+                goals=current_goals,
             )
             action_time += time.time() - action_tic
             step_tic = time.time()
@@ -338,6 +370,8 @@ def train(
                             additional_info=additional_info,
                             current_positions=current_positions,
                             next_positions=_agent_positions(env),
+                            current_goals=current_goals,
+                            next_goals=_agent_goals(env),
                             dummy_obs=env._get_obs(dummy=True),
                             num_agents=model_config.num_robots,
                             view_shape=model_config.get_view_input_shape(),

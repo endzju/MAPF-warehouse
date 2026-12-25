@@ -70,21 +70,26 @@ class ModelConfig:
 
     def get_model_dir_name(self) -> str:
         name = ""
-        if "cnn_layers" in self.hidden_layers:
-            name += "CNN_" + "_".join(
+        if "neighbor_mlp" in self.hidden_layers:
+            cnn_name = "_".join(
                 f"k{k}c{c}p{p}" for k, c, p in self.hidden_layers["cnn_layers"]
             )
-        if "mlp_layers" in self.hidden_layers:
-            name += "MLP_" + "_".join(map(str, self.hidden_layers["mlp_layers"]))
-        if "central_mlp" in self.hidden_layers:
             name += (
                 "GAT_"
+                f"{cnn_name}_"
                 f"C{'_'.join(map(str, self.hidden_layers['central_mlp']))}_"
                 f"N{'_'.join(map(str, self.hidden_layers['neighbor_mlp']))}_"
                 f"H{self.hidden_layers.get('num_heads', 4)}x"
                 f"{self.hidden_layers['attention_size']}_"
                 f"O{'_'.join(map(str, self.hidden_layers['output_mlp']))}"
             )
+        else:
+            if "cnn_layers" in self.hidden_layers:
+                name += "CNN_" + "_".join(
+                    f"k{k}c{c}p{p}" for k, c, p in self.hidden_layers["cnn_layers"]
+                )
+            if "mlp_layers" in self.hidden_layers:
+                name += "MLP_" + "_".join(map(str, self.hidden_layers["mlp_layers"]))
 
         return name
 

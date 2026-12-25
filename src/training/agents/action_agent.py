@@ -39,6 +39,7 @@ class ActionAgent:
         obs_dict: dict[dict],
         device="cpu",
         positions: dict[int, tuple[int, int]] | None = None,
+        goals: dict[int, tuple[int, int]] | None = None,
     ) -> dict[int, int]:
         actions = {}
         if not obs_dict:
@@ -61,6 +62,7 @@ class ActionAgent:
                 network_indices=network_indices,
                 device=device,
                 positions=positions,
+                goals=goals,
             )
         else:
             views_tensor = torch.as_tensor(
@@ -92,10 +94,13 @@ class ActionAgent:
         network_indices,
         device,
         positions,
+        goals,
     ):
         """Run one joint GAT pass so every chosen action sees the same graph."""
         if positions is None:
             raise ValueError("GAT action selection requires agent positions")
+        if goals is None:
+            raise ValueError("GAT action selection requires agent goals")
 
         agent_ids = list(obs_dict.keys())
         num_slots = max(agent_ids) + 1
@@ -105,6 +110,7 @@ class ActionAgent:
         views = np.zeros((1, num_slots, *view_shape), dtype=np.float32)
         additional_inputs = np.zeros((1, num_slots, additional_size), dtype=np.float32)
         agent_positions = np.zeros((1, num_slots, 2), dtype=np.float32)
+        agent_goals = np.zeros((1, num_slots, 2), dtype=np.float32)
         agent_mask = np.zeros((1, num_slots), dtype=np.bool_)
 
         # Include every observed robot as a neighbor, even if that robot acts randomly.
@@ -112,13 +118,16 @@ class ActionAgent:
             views[0, agent_id] = obs["view"]
             additional_inputs[0, agent_id] = obs["additional_input"]
             agent_positions[0, agent_id] = positions[agent_id]
+            if agent_id in goals:
+                agent_goals[0, agent_id] = goals[agent_id]
             agent_mask[0, agent_id] = True
 
         views_tensor = torch.as_tensor(views, device=device)
         additional_tensor = torch.as_tensor(additional_inputs, device=device)
         positions_tensor = torch.as_tensor(agent_positions, device=device)
+        goals_tensor = torch.as_tensor(agent_goals, device=device)
         mask_tensor = torch.as_tensor(agent_mask, device=device)
-        edge_features = build_edge_features(positions_tensor)
+        edge_features = build_edge_features(positions_tensor, goals_tensor)
 
         with torch.inference_mode():
             q_values = self.model(

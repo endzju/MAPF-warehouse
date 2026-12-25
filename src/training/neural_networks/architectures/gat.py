@@ -3,22 +3,33 @@ from torch import nn
 
 from training.neural_networks.architectures.base_model import BaseModel
 
-# Edge features stored per ordered agent pair: dx, dy, Euclidean distance.
-EDGE_FEATURE_SIZE = 3
+# Edge features stored per ordered agent pair:
+# dx, dy, Euclidean distance to the neighbor,
+# dx, dy from the central agent to the neighbor's goal.
+EDGE_FEATURE_SIZE = 5
 
 
-def build_edge_features(positions: torch.Tensor) -> torch.Tensor:
+def build_edge_features(
+    positions: torch.Tensor, goals: torch.Tensor
+) -> torch.Tensor:
     """
     Build pairwise relative geometry for a batch of agent graphs.
 
     positions: [B, A, 2]
-    returns:   [B, A, A, 3] with (dx, dy, distance) from agent i to agent j
+    goals:     [B, A, 2]
+    returns:   [B, A, A, 5] with
+               (dx, dy, distance) from agent i to agent j
+               and (goal_dx, goal_dy) from agent i to the goal of agent j
     """
     relative = positions.unsqueeze(2) - positions.unsqueeze(1)
     dx = relative[..., 0]
     dy = relative[..., 1]
     distance = torch.sqrt(dx * dx + dy * dy)
-    return torch.stack([dx, dy, distance], dim=-1)
+
+    relative_goal = goals.unsqueeze(1) - positions.unsqueeze(2)
+    goal_dx = relative_goal[..., 0]
+    goal_dy = relative_goal[..., 1]
+    return torch.stack([dx, dy, distance, goal_dx, goal_dy], dim=-1)
 
 
 class GraphAttentionHead(nn.Module):
@@ -28,7 +39,7 @@ class GraphAttentionHead(nn.Module):
         self.query = nn.Linear(central_size, hidden_size, bias=False)
         self.key = nn.Linear(neighbor_size, hidden_size, bias=False)
         self.value = nn.Linear(neighbor_size, hidden_size, bias=False)
-        # Relative pose should change how strongly one robot attends to another.
+        # Relative pose and the neighbor goal should change attention strength.
         self.edge_score = nn.Linear(EDGE_FEATURE_SIZE, 1, bias=False)
 
         self.attention_src = nn.Parameter(torch.empty(hidden_size))
@@ -43,7 +54,7 @@ class GraphAttentionHead(nn.Module):
         """
         central:       [B, A, Dc]
         neighbors:     [B, A, Dn]
-        edge_features: [B, A, A, 3]
+        edge_features: [B, A, A, 5]
         agent_mask:    [B, A] True for agents that belong to the graph
 
         returns:       [B, A, H]
@@ -84,20 +95,37 @@ class GAT(BaseModel):
 
         config = self.hidden_layers
 
-        # Input size for every agent
-        input_size = self.view_input_size + self.additional_input_size
+        cnn_layers = []
+        prev_channels = self.view_dims
+        for kernel_size, hidden_dims, padding in config["cnn_layers"]:
+            cnn_layers.append(
+                nn.Conv2d(
+                    in_channels=prev_channels,
+                    out_channels=hidden_dims,
+                    kernel_size=kernel_size,
+                    padding=padding,
+                )
+            )
+            cnn_layers.append(nn.ReLU())
+            prev_channels = hidden_dims
+        cnn_layers.append(nn.Flatten())
+        self.cnn = nn.Sequential(*cnn_layers)
 
-        # Central agent MLP
+        with torch.no_grad():
+            dummy = torch.zeros(1, self.view_dims, self.view_size, self.view_size)
+            cnn_output_size = self.cnn(dummy).shape[1]
+
+        # Central agent MLP after the CNN encoder
         self.central_mlp = self._build_mlp(
-            input_size,
+            cnn_output_size + self.additional_input_size,
             config["central_mlp"],
         )
 
         central_size = config["central_mlp"][-1]
 
-        # Neighbor agent MLP
+        # Neighbor agent MLP sees the compact additional features, not the view.
         self.neighbor_mlp = self._build_mlp(
-            input_size,
+            self.additional_input_size,
             config["neighbor_mlp"],
         )
 
@@ -155,30 +183,31 @@ class GAT(BaseModel):
 
         views:             [B, A, C, H, W]
         additional_input:  [B, A, F]
-        edge_features:     [B, A, A, 3]
+        edge_features:     [B, A, A, 5]
         agent_mask:        [B, A] optional; inactive agents are ignored by attention
 
         returns:           [B, A, output_size]
         """
 
-        # Flatten spatial dimensions
-        views_flat = views_tensor.flatten(start_dim=2)
+        batch_size, num_agents = views_tensor.shape[:2]
+        cnn_input = views_tensor.reshape(
+            batch_size * num_agents, *views_tensor.shape[2:]
+        )
+        cnn_features = self.cnn(cnn_input).reshape(batch_size, num_agents, -1)
 
-        # Combine view and additional information
-        agent_input = torch.cat(
-            [views_flat, additional_input_tensor],
+        central_input = torch.cat(
+            [cnn_features, additional_input_tensor],
             dim=-1,
         )
 
         if edge_features is None:
-            batch_size, num_agents = views_tensor.shape[:2]
             edge_features = views_tensor.new_zeros(
                 batch_size, num_agents, num_agents, EDGE_FEATURE_SIZE
             )
 
-        # Extract features for all agents simultaneously
-        central_features = self.central_mlp(agent_input)
-        neighbor_features = self.neighbor_mlp(agent_input)
+        # Central agents read the local view; neighbors only send additional features.
+        central_features = self.central_mlp(central_input)
+        neighbor_features = self.neighbor_mlp(additional_input_tensor)
 
         # Independent attention heads over the same agent graph
         attention_outputs = [
@@ -207,9 +236,13 @@ class GAT(BaseModel):
     @property
     def model_name(self):
         config = self.hidden_layers
+        cnn_name = "_".join(
+            f"k{k}c{c}p{p}" for k, c, p in config["cnn_layers"]
+        )
 
         return (
             f"GAT_"
+            f"{cnn_name}_"
             f"C{'_'.join(map(str, config['central_mlp']))}_"
             f"N{'_'.join(map(str, config['neighbor_mlp']))}_"
             f"H{config.get('num_heads', 4)}x{config['attention_size']}_"
