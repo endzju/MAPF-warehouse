@@ -5,6 +5,7 @@ from web.training_form import (
     add_mlp_layer,
     can_add,
     empty_architecture,
+    hidden_layers_from_architecture,
     remove_block,
     remove_cnn_layer,
     remove_mlp_layer,
@@ -86,3 +87,26 @@ def test_cnn_and_mlp_layers_can_be_added_and_removed():
     architecture = remove_block(architecture, "mlp")
     assert architecture["cnn"] is False
     assert architecture["mlp"] is False
+
+
+def test_hidden_layers_follow_the_built_architecture():
+    mlp = add_block(empty_architecture(), "mlp")
+    kind, hidden = hidden_layers_from_architecture(mlp)
+    assert kind == "mlp"
+    assert hidden == {"mlp_layers": [256]}
+
+    cnn = add_block(empty_architecture(), "cnn")
+    kind, hidden = hidden_layers_from_architecture(cnn)
+    assert kind == "cnn"
+    assert hidden["cnn_layers"] == [(3, 16, 1)]
+    assert hidden["mlp_layers"] == []
+
+    cnn_mlp = add_block(empty_architecture(), "cnn_mlp")
+    kind, hidden = hidden_layers_from_architecture(cnn_mlp)
+    assert kind == "cnn"
+    assert hidden["mlp_layers"] == [256]
+
+    gnn = add_block(empty_architecture(), "gnn")
+    kind, hidden = hidden_layers_from_architecture(gnn)
+    assert kind == "gnn"
+    assert hidden["num_heads"] == 4

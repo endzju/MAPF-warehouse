@@ -1,5 +1,6 @@
 import copy
 import time
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
@@ -219,6 +220,8 @@ def train(
     verbose: int = 1,
     plot: bool = True,
     lr=1e-4,
+    should_stop: Callable[[], bool] | None = None,
+    on_episode: Callable[[int, int], None] | None = None,
 ) -> tuple[list[nn.Module], list[float], list[float]]:
     """
     Train a model.
@@ -274,7 +277,12 @@ def train(
     best_ratio = -1
 
     tic = time.time()
+    completed_episodes = 0
+    stopped = False
     for episode in range(num_episodes):
+        if should_stop is not None and should_stop():
+            stopped = True
+            break
         if episode > epsilon_episodes:
             agent_brain.epsilon = 0
         obs, _ = env.reset()
@@ -287,6 +295,9 @@ def train(
         memory_push_time = 0
         policy_net.to("cpu")
         while not done:
+            if should_stop is not None and should_stop():
+                stopped = True
+                break
             action_tic = time.time()
             # Snapshot positions before acting so GAT edges match the current graph.
             current_positions = _agent_positions(env)
@@ -364,6 +375,8 @@ def train(
                         )
             memory_push_time += time.time() - memory_push_tic
             obs = next_obs
+        if stopped:
+            break
         if verbose > 0:
             print(f", simulation: {time.time() - simulation_tic:.2f}s", end="")
         if verbose > 1:
@@ -374,6 +387,9 @@ def train(
         sample_time = 0
         policy_net.to(device)
         for _ in range(num_batches if len(memory) else 0):
+            if should_stop is not None and should_stop():
+                stopped = True
+                break
             sample_tic = time.time()
             # batch = memory.sample(batch_size)
             sample_time += time.time() - sample_tic
@@ -386,6 +402,11 @@ def train(
                 gamma,
                 scaler,
             )
+        if stopped:
+            completed_episodes = episode + 1
+            if on_episode is not None:
+                on_episode(completed_episodes, num_episodes)
+            break
         if verbose > 0:
             print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")
             print(f", episode time: {time.time() - tic:.2f}s-", end="\r")
@@ -414,7 +435,13 @@ def train(
         # Every {target_update_interval} episodes update Target Network and add model to history
         if (episode + 1) % target_update_interval == 0:
             target_net.load_state_dict(policy_net.state_dict())
+        completed_episodes = episode + 1
+        if on_episode is not None:
+            on_episode(completed_episodes, num_episodes)
     print()
+
+    if best_model is None and completed_episodes:
+        best_model = copy.deepcopy(policy_net).cpu()
 
     avg_completed_tasks = get_window_avg(completed_tasks, best_model_window)
     window_avg_delivery_times = get_window_avg(avg_delivery_times, best_model_window)
@@ -450,6 +477,8 @@ def _train_worker(args: tuple) -> ModelConfig:
         **config.get_train_params(),
     )
     best_trained_model, _, _, _ = train_results
+    if best_trained_model is None:
+        return config
     model_path = config.get_model_path()
     model_path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(best_trained_model.state_dict(), model_path)

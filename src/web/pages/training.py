@@ -11,11 +11,28 @@ from web.training_form import (
     can_add,
     default_warehouse,
     empty_architecture,
+    parse_training_request,
     remove_block,
     remove_cnn_layer,
     remove_gnn_mlp_layer,
     remove_mlp_layer,
     with_layer_values,
+)
+from web.training_runner import (
+    FINISHED,
+    QUEUED,
+    RUNNING,
+    STOPPED,
+    STOPPING,
+    clear_jobs,
+    network_progress,
+    progress_percent,
+    progress_text,
+    set_idle_message,
+    set_max_concurrent,
+    snapshot,
+    start_training,
+    stop_job,
 )
 
 dash.register_page(__name__, path="/training", name="Training", order=4)
@@ -32,6 +49,8 @@ def layout(**_query):
     architecture = empty_architecture()
     maps = warehouse_choices()
     warehouse = default_warehouse()
+    run = snapshot()
+    progress_label, progress_value = _progress_display(run)
     return html.Div(
         className="training-page",
         children=[
@@ -69,6 +88,93 @@ def layout(**_query):
                     html.Div(
                         className="training-right",
                         children=[
+                            html.Div(
+                                className="panel training-run",
+                                children=[
+                                    html.H2("Run"),
+                                    html.Div(
+                                        className="training-run-toolbar",
+                                        children=[
+                                            html.Div(
+                                                className="training-run-buttons",
+                                                children=[
+                                                    html.Button(
+                                                        "Start",
+                                                        id="train-start",
+                                                        className="start",
+                                                        n_clicks=0,
+                                                    ),
+                                                ],
+                                            ),
+                                            html.Div(
+                                                className="training-max-concurrent",
+                                                children=[
+                                                    _number_field(
+                                                        "Training Processes",
+                                                        "train-max-concurrent",
+                                                        run["max_concurrent"],
+                                                        min_value=1,
+                                                        step=1,
+                                                    )
+                                                ],
+                                            ),
+                                            html.Div(
+                                                className="training-progress",
+                                                children=[
+                                                    html.Div(
+                                                        progress_label,
+                                                        id="train-progress-text",
+                                                        className="training-progress-text",
+                                                    ),
+                                                    html.Div(
+                                                        className="training-progress-track",
+                                                        children=[
+                                                            html.Div(
+                                                                id="train-progress-fill",
+                                                                className="training-progress-fill",
+                                                                style={
+                                                                    "width": f"{progress_value}%"
+                                                                },
+                                                            )
+                                                        ],
+                                                    ),
+                                                ],
+                                            ),
+                                        ],
+                                    ),
+                                    html.P(
+                                        run["message"],
+                                        id="train-run-message",
+                                        className="note",
+                                    ),
+                                    html.Div(
+                                        className="training-queue-tools",
+                                        children=[
+                                            html.Button(
+                                                "Clear stopped",
+                                                id="train-clear-stopped",
+                                                n_clicks=0,
+                                                disabled=not any(
+                                                    job["status"] == STOPPED for job in run["jobs"]
+                                                ),
+                                            ),
+                                            html.Button(
+                                                "Clear finished",
+                                                id="train-clear-finished",
+                                                n_clicks=0,
+                                                disabled=not any(
+                                                    job["status"] == FINISHED for job in run["jobs"]
+                                                ),
+                                            ),
+                                        ],
+                                    ),
+                                    html.Div(
+                                        id="train-queue",
+                                        className="training-queue",
+                                        children=_queue_view(run["jobs"]),
+                                    ),
+                                ],
+                            ),
                             html.Div(
                                 className="panel",
                                 children=[
@@ -198,6 +304,7 @@ def layout(**_query):
                     ),
                 ],
             ),
+            dcc.Interval(id="train-interval", interval=500, n_intervals=0),
             dcc.Store(id="train-arch", data=architecture),
         ],
     )
@@ -643,3 +750,202 @@ def edit_architecture(
         not can_add(updated, "cnn_mlp"),
         not can_add(updated, "gnn"),
     )
+
+
+def _queue_view(jobs: list[dict]):
+    if not jobs:
+        return html.P("Queue is empty.", className="note")
+    rows = []
+    for job in jobs:
+        can_stop = job["status"] in {QUEUED, RUNNING, STOPPING}
+        rows.append(
+            html.Div(
+                className=f"training-queue-row {job['status']}",
+                children=[
+                    html.Span(job["label"], className="training-queue-name"),
+                    html.Span(job["message"] or job["status"], className="training-queue-status"),
+                    html.Span(
+                        progress_text(job["completed"], job["total"]),
+                        className="training-queue-progress",
+                    ),
+                    html.Button(
+                        "Stop",
+                        id={"type": "train-stop-job", "index": job["id"]},
+                        className="training-queue-stop",
+                        n_clicks=0,
+                        disabled=not can_stop or job["status"] == STOPPING,
+                    ),
+                ],
+            )
+        )
+    return rows
+
+
+def _click_value(component_id: str):
+    for item in ctx.triggered or []:
+        prop_id = str(item.get("prop_id") or "")
+        if prop_id.startswith(f"{component_id}.") and item.get("value"):
+            return item.get("value")
+    return None
+
+
+def _triggered_ids() -> set[str]:
+    ids = set()
+    for item in ctx.triggered or []:
+        prop_id = str(item.get("prop_id") or "")
+        ids.add(prop_id.split(".")[0])
+    return ids
+
+
+def _triggered_stop_job_id():
+    triggered = ctx.triggered_id
+    if not isinstance(triggered, dict) or triggered.get("type") != "train-stop-job":
+        return None
+    for item in ctx.triggered or []:
+        if item.get("value"):
+            return triggered.get("index")
+    return None
+
+
+def _progress_display(run):
+    jobs = run["jobs"]
+    if not jobs:
+        return "", 0
+    completed, total = network_progress(jobs)
+    if total <= 0:
+        return "", 0
+    return progress_text(completed, total), progress_percent(completed, total)
+
+
+def _run_view():
+    run = snapshot()
+    jobs = run["jobs"]
+    progress_label, progress_value = _progress_display(run)
+    return (
+        progress_label,
+        {"width": f"{progress_value}%"},
+        run["message"],
+        False,
+        _queue_view(jobs),
+        not any(job["status"] == STOPPED for job in jobs),
+        not any(job["status"] == FINISHED for job in jobs),
+    )
+
+
+@callback(
+    Output("train-progress-text", "children"),
+    Output("train-progress-fill", "style"),
+    Output("train-run-message", "children"),
+    Output("train-start", "disabled"),
+    Output("train-queue", "children"),
+    Output("train-clear-stopped", "disabled"),
+    Output("train-clear-finished", "disabled"),
+    Input("train-start", "n_clicks"),
+    Input("train-clear-stopped", "n_clicks"),
+    Input("train-clear-finished", "n_clicks"),
+    Input({"type": "train-stop-job", "index": ALL}, "n_clicks"),
+    Input("train-interval", "n_intervals"),
+    Input("train-num-episodes", "value"),
+    Input("train-max-concurrent", "value"),
+    State("train-arch", "data"),
+    State({"type": "train-mlp-neurons", "index": ALL}, "value"),
+    State({"type": "train-cnn-kernel", "index": ALL}, "value"),
+    State({"type": "train-cnn-channels", "index": ALL}, "value"),
+    State({"type": "train-cnn-padding", "index": ALL}, "value"),
+    State({"type": "train-gnn-central-neurons", "index": ALL}, "value"),
+    State({"type": "train-gnn-neighbor-neurons", "index": ALL}, "value"),
+    State({"type": "train-gnn-output-neurons", "index": ALL}, "value"),
+    State("train-gnn-heads", "value"),
+    State("train-gnn-attention", "value"),
+    State("train-warehouse", "value"),
+    State("train-step-limit", "value"),
+    State("train-max-robots", "value"),
+    State("train-num-tasks", "value"),
+    State("train-batch-size", "value"),
+    State("train-num-batches", "value"),
+    State("train-buffer-length", "value"),
+    State("train-target-update", "value"),
+    State("train-gamma", "value"),
+    State("train-epsilon-min", "value"),
+    State("train-epsilon-decay", "value"),
+    State("train-suffix", "value"),
+    State("train-evaluate", "value"),
+    prevent_initial_call=True,
+)
+def control_training(
+    _start,
+    _clear_stopped,
+    _clear_finished,
+    _stop_jobs,
+    _interval,
+    num_episodes,
+    max_concurrent,
+    architecture,
+    mlp_layers,
+    cnn_kernels,
+    cnn_channels,
+    cnn_paddings,
+    gnn_central,
+    gnn_neighbor,
+    gnn_output,
+    gnn_heads,
+    gnn_attention,
+    warehouse,
+    step_limit,
+    max_robots,
+    num_tasks,
+    batch_size,
+    num_batches,
+    buffer_length,
+    target_update_interval,
+    gamma,
+    epsilon_min,
+    epsilon_decay,
+    suffix,
+    evaluate,
+):
+    triggered = _triggered_ids()
+    try:
+        if "train-max-concurrent" in triggered and max_concurrent not in (None, ""):
+            set_max_concurrent(max_concurrent)
+        if "train-start" in triggered:
+            request = parse_training_request(
+                {
+                    "architecture": architecture,
+                    "mlp_layers": mlp_layers,
+                    "cnn_kernels": cnn_kernels,
+                    "cnn_channels": cnn_channels,
+                    "cnn_paddings": cnn_paddings,
+                    "gnn_central": gnn_central,
+                    "gnn_neighbor": gnn_neighbor,
+                    "gnn_output": gnn_output,
+                    "gnn_heads": gnn_heads,
+                    "gnn_attention": gnn_attention,
+                    "warehouse": warehouse,
+                    "step_limit": step_limit,
+                    "max_robots": max_robots,
+                    "num_tasks": num_tasks,
+                    "batch_size": batch_size,
+                    "num_batches": num_batches,
+                    "buffer_length": buffer_length,
+                    "target_update_interval": target_update_interval,
+                    "gamma": gamma,
+                    "num_episodes": num_episodes,
+                    "epsilon_min": epsilon_min,
+                    "epsilon_decay": epsilon_decay,
+                    "suffix": suffix,
+                    "evaluate": evaluate,
+                }
+            )
+            start_training(request)
+        elif _click_value("train-clear-stopped"):
+            clear_jobs(STOPPED)
+        elif _click_value("train-clear-finished"):
+            clear_jobs(FINISHED)
+        else:
+            job_id = _triggered_stop_job_id()
+            if job_id is not None:
+                stop_job(job_id)
+    except (RuntimeError, ValueError) as exc:
+        set_idle_message(str(exc))
+    return _run_view()

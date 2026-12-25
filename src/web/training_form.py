@@ -3,7 +3,13 @@
 from copy import deepcopy
 
 from simulation.config_manager import config_manager
-from web.config_form import warehouse_choice_name, warehouse_choices
+from training.models.depot import Depot
+from warehouse.warehouse_map import WarehouseMap
+from web.config_form import (
+    resolved_warehouse_path,
+    warehouse_choice_name,
+    warehouse_choices,
+)
 
 DEFAULT_MLP_NEURONS = 256
 DEFAULT_CNN_LAYER = {"kernel": 3, "channels": 16, "padding": 1}
@@ -228,3 +234,134 @@ def _int_or(value, default: int) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def architecture_ready(architecture: dict) -> bool:
+    return bool(
+        architecture.get("mlp") or architecture.get("cnn") or architecture.get("gnn")
+    )
+
+
+def hidden_layers_from_architecture(architecture: dict) -> tuple[str, dict]:
+    """Returns the model kind and hidden-layer config for a built network."""
+    if not architecture_ready(architecture):
+        raise ValueError("Add a network architecture before starting training.")
+    if architecture.get("gnn"):
+        config = architecture.get("gnn_config") or DEFAULT_GNN
+        return "gnn", {
+            "central_mlp": list(config.get("central_mlp") or DEFAULT_GNN["central_mlp"]),
+            "neighbor_mlp": list(
+                config.get("neighbor_mlp") or DEFAULT_GNN["neighbor_mlp"]
+            ),
+            "num_heads": int(config.get("num_heads") or DEFAULT_GNN["num_heads"]),
+            "attention_size": int(
+                config.get("attention_size") or DEFAULT_GNN["attention_size"]
+            ),
+            "output_mlp": list(config.get("output_mlp") or DEFAULT_GNN["output_mlp"]),
+        }
+    hidden_layers: dict = {}
+    if architecture.get("cnn"):
+        hidden_layers["cnn_layers"] = [
+            (int(layer["kernel"]), int(layer["channels"]), int(layer["padding"]))
+            for layer in architecture.get("cnn_layers") or [DEFAULT_CNN_LAYER]
+        ]
+        hidden_layers["mlp_layers"] = list(architecture.get("mlp_layers") or [])
+        return "cnn", hidden_layers
+    hidden_layers["mlp_layers"] = list(
+        architecture.get("mlp_layers") or [DEFAULT_MLP_NEURONS]
+    )
+    return "mlp", hidden_layers
+
+
+def warehouse_training_layout(warehouse_name: str) -> dict:
+    """Grid size, obstacles and depots taken from a warehouse map."""
+    name = str(warehouse_name or "").strip()
+    if not name:
+        raise ValueError("Choose a warehouse for training.")
+    path = resolved_warehouse_path(name)
+    if not path.is_file():
+        raise ValueError(f"Warehouse file not found on the server: {name}")
+    warehouse_map = WarehouseMap()
+    warehouse_map.load(path)
+    input_positions = sorted(warehouse_map.get_input_depot_positions())
+    output_positions = sorted(warehouse_map.get_output_depot_positions())
+    if input_positions and output_positions:
+        if len(input_positions) != len(output_positions):
+            raise ValueError(
+                "The warehouse needs the same number of input and output depots."
+            )
+        input_depots = [Depot(pos) for pos in input_positions]
+        output_depots = [Depot(pos) for pos in output_positions]
+    else:
+        input_depots = None
+        output_depots = None
+    return {
+        "path": path,
+        "grid_size": (warehouse_map.width, warehouse_map.height),
+        "obstacles": set(warehouse_map.get_obstacle_positions()),
+        "input_depots": input_depots,
+        "output_depots": output_depots,
+    }
+
+
+def parse_training_request(values: dict) -> dict:
+    """Turns Training page fields into a runnable training request."""
+    architecture = with_layer_values(
+        values.get("architecture") or empty_architecture(),
+        mlp_layers=values.get("mlp_layers"),
+        cnn_kernels=values.get("cnn_kernels"),
+        cnn_channels=values.get("cnn_channels"),
+        cnn_paddings=values.get("cnn_paddings"),
+        gnn_central=values.get("gnn_central"),
+        gnn_neighbor=values.get("gnn_neighbor"),
+        gnn_output=values.get("gnn_output"),
+        gnn_heads=values.get("gnn_heads"),
+        gnn_attention=values.get("gnn_attention"),
+    )
+    model_kind, hidden_layers = hidden_layers_from_architecture(architecture)
+    layout = warehouse_training_layout(values.get("warehouse"))
+    evaluate = values.get("evaluate")
+    if isinstance(evaluate, list):
+        evaluate_after = "evaluate" in evaluate
+    else:
+        evaluate_after = bool(evaluate)
+    return {
+        "model_kind": model_kind,
+        "hidden_layers": hidden_layers,
+        "warehouse": layout,
+        "step_limit": _positive_int(values.get("step_limit"), "Step limit"),
+        "max_robots": _positive_int(values.get("max_robots"), "Max robots"),
+        "num_tasks": _positive_int(values.get("num_tasks"), "Tasks per episode"),
+        "batch_size": _positive_int(values.get("batch_size"), "Batch size"),
+        "num_batches": _positive_int(values.get("num_batches"), "num_batches"),
+        "buffer_length": _positive_int(values.get("buffer_length"), "Buffer length"),
+        "target_update_interval": _positive_int(
+            values.get("target_update_interval"), "target_update_interval"
+        ),
+        "gamma": _unit_float(values.get("gamma"), "Discount factor"),
+        "num_episodes": _positive_int(values.get("num_episodes"), "num_episodes"),
+        "epsilon_min": _unit_float(values.get("epsilon_min"), "epsilon_min"),
+        "epsilon_decay": _unit_float(values.get("epsilon_decay"), "epsilon_decay"),
+        "suffix": str(values.get("suffix") or ""),
+        "evaluate_after_training": evaluate_after,
+    }
+
+
+def _positive_int(value, label: str) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be a whole number.") from exc
+    if number < 1:
+        raise ValueError(f"{label} must be at least 1.")
+    return number
+
+
+def _unit_float(value, label: str) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must be a number.") from exc
+    if number < 0 or number > 1:
+        raise ValueError(f"{label} must be between 0 and 1.")
+    return number
