@@ -29,6 +29,8 @@ class Warehouse:
         self._padded_obstacle_grids: dict[int, np.ndarray] = {}
         self._output_depot_zone: set[tuple[int, int]] = set()
         self._map_path: Path | None = None
+        self._defer_persist = False
+        self._map_dirty = False
 
     @property
     def width(self) -> int:
@@ -60,8 +62,20 @@ class Warehouse:
                     if 0 <= x < self.width and 0 <= y < self.height:
                         self._output_depot_zone.add((x, y))
 
-    def save_map(self, map_path: str | Path) -> None:
-        self._warehouse_map.save(map_path)
+    def save_map(self, map_path: str | Path, *, compact: bool = False) -> None:
+        self._warehouse_map.save(map_path, compact=compact)
+
+    def set_defer_persist(self, enabled: bool) -> None:
+        """When enabled, pick/drop mark the map dirty instead of writing it."""
+        self._defer_persist = enabled
+        if not enabled:
+            self.flush_map()
+
+    def flush_map(self) -> None:
+        """Writes a deferred map change, if any."""
+        if self._map_dirty:
+            self._map_dirty = False
+            self._write_map()
 
     # Robots
 
@@ -125,8 +139,16 @@ class Warehouse:
 
     def _persist_map(self) -> None:
         """Writes the current containers back to the loaded warehouse file."""
+        if self._map_path is None:
+            return
+        if self._defer_persist:
+            self._map_dirty = True
+            return
+        self._write_map()
+
+    def _write_map(self) -> None:
         if self._map_path is not None:
-            self.save_map(self._map_path)
+            self.save_map(self._map_path, compact=True)
 
     def reserve_slot(self, pos: tuple[int, int]) -> None:
         self._warehouse_map.get_storage_cell(pos).reserve_slot()

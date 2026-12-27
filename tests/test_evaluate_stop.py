@@ -28,6 +28,9 @@ def test_terminate_evaluation_pool_stops_busy_workers():
         assert all(process.is_alive() for process in processes)
         terminate_evaluation_pool(executor)
         assert all(not process.is_alive() for process in processes)
-        assert all(not future.done() or future.cancelled() or future.exception() for future in futures)
+        assert all(
+            not future.done() or future.cancelled() or future.exception()
+            for future in futures
+        )
     finally:
         executor.shutdown(wait=False, cancel_futures=True)

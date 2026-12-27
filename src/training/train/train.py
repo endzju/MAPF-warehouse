@@ -16,6 +16,7 @@ from training.neural_networks.architectures.cnn import CNN
 from training.neural_networks.architectures.gat import GAT
 from training.neural_networks.architectures.mlp import MLP
 from training.neural_networks.model_config import ModelConfig
+from training.train.device_memory import release_cuda_memory
 from training.train.plots import plot_avg_delivery_times
 from training.train.replay_buffers import (
     EfficientReplayBuffer,
@@ -263,199 +264,222 @@ def train(
     plot_path = nn_path / "plots" / model_config.get_model_dir_name()
     plot_path.mkdir(exist_ok=True, parents=True)
 
-    model = model_config.build_model()
-    policy_net = model.to(device)
-    target_net = copy.deepcopy(model).to(device)
-    policy_net.train()
-    target_net.eval()
-
-    optimizer = torch.optim.Adam(policy_net.parameters(), lr=lr)
-    scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
-    if model_config.model_class in [MLP, CNN]:
-        memory: ReplayBuffer = EfficientReplayBuffer(
-            capacity=buffer_length,
-            view_shape=model_config.get_view_input_shape(),
-            additional_input_shape=(model_config.get_additional_input_size(),),
-        )
-    elif model_config.model_class in [GAT]:
-        memory: ReplayBuffer = GATReplayBuffer(
-            capacity=buffer_length,
-            num_agents=model_config.num_robots,
-            view_shape=model_config.get_view_input_shape(),
-            additional_input_shape=(model_config.get_additional_input_size(),),
-        )
-    else:
-        raise NotImplementedError
-
-    agent_brain = ActionAgent(
-        model=policy_net,
-        epsilon=epsilon,
-        epsilon_min=epsilon_min,
-        decay=epsilon_decay,
-    )
-
-    completed_tasks = [0] * num_episodes
-    avg_delivery_times = [0] * num_episodes
-    avg_manhattan_times = [0] * num_episodes
-
+    model = None
+    policy_net = None
+    target_net = None
+    optimizer = None
+    scaler = None
+    memory: ReplayBuffer | None = None
+    agent_brain = None
     best_model = None
-    best_completed_tasks = -1
-    best_ratio = -1
+    try:
+        model = model_config.build_model()
+        policy_net = model.to(device)
+        target_net = copy.deepcopy(model).to(device)
+        policy_net.train()
+        target_net.eval()
 
-    tic = time.time()
-    completed_episodes = 0
-    stopped = False
-    for episode in range(num_episodes):
-        if should_stop is not None and should_stop():
-            stopped = True
-            break
-        if episode > epsilon_episodes:
-            agent_brain.epsilon = 0
-        obs, _ = env.reset()
-        done = False
-        if verbose > 0:
-            print(f"-Episode: {episode}, epsilon: {agent_brain.epsilon:.5f}", end="")
-        simulation_tic = time.time()
-        action_time = 0
-        env_step_time = 0
-        memory_push_time = 0
-        policy_net.to("cpu")
-        while not done:
+        optimizer = torch.optim.Adam(policy_net.parameters(), lr=lr)
+        scaler = torch.amp.GradScaler("cuda") if device.type == "cuda" else None
+        if model_config.model_class in [MLP, CNN]:
+            memory = EfficientReplayBuffer(
+                capacity=buffer_length,
+                view_shape=model_config.get_view_input_shape(),
+                additional_input_shape=(model_config.get_additional_input_size(),),
+            )
+        elif model_config.model_class in [GAT]:
+            memory = GATReplayBuffer(
+                capacity=buffer_length,
+                num_agents=model_config.num_robots,
+                view_shape=model_config.get_view_input_shape(),
+                additional_input_shape=(model_config.get_additional_input_size(),),
+            )
+        else:
+            raise NotImplementedError
+
+        agent_brain = ActionAgent(
+            model=policy_net,
+            epsilon=epsilon,
+            epsilon_min=epsilon_min,
+            decay=epsilon_decay,
+        )
+
+        completed_tasks = [0] * num_episodes
+        avg_delivery_times = [0] * num_episodes
+        avg_manhattan_times = [0] * num_episodes
+
+        best_completed_tasks = -1
+        best_ratio = -1
+
+        tic = time.time()
+        completed_episodes = 0
+        stopped = False
+        for episode in range(num_episodes):
             if should_stop is not None and should_stop():
                 stopped = True
                 break
-            action_tic = time.time()
-            # Snapshot positions before acting so GAT edges match the current graph.
-            current_positions = _agent_positions(env)
-            current_goals = _agent_goals(env)
-            actions = agent_brain.get_actions(
-                obs_dict=obs,
-                device="cpu",
-                positions=current_positions,
-                goals=current_goals,
-            )
-            action_time += time.time() - action_tic
-            step_tic = time.time()
-            next_obs, rewards, terminated, truncated, additional_info = env.step(
-                actions
-            )
-            env_step_time += time.time() - step_tic
-            done = terminated or truncated
-            if done:
-                if verbose > 0:
-                    print(
-                        f", tasks completed: {env.get_num_tasks_completed()}/{len(env.tasks)}",
-                        end="",
-                    )
-                tasks_completed = env.get_num_tasks_completed()
-                completed_tasks[episode] = tasks_completed
-                avg_delivery_times[episode] = (
-                    tasks_completed * env.avg_delivery_time
-                    + (len(env.tasks) - tasks_completed) * env.step_limit
-                ) / len(env.tasks)
-                avg_manhattan_times[episode] = env.avg_manhattan_distance
+            if episode > epsilon_episodes:
+                agent_brain.epsilon = 0
+            obs, _ = env.reset()
+            done = False
+            if verbose > 0:
+                print(
+                    f"-Episode: {episode}, epsilon: {agent_brain.epsilon:.5f}", end=""
+                )
+            simulation_tic = time.time()
+            action_time = 0
+            env_step_time = 0
+            memory_push_time = 0
+            policy_net.to("cpu")
+            while not done:
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
+                action_tic = time.time()
+                # Snapshot positions before acting so GAT edges match the current graph.
+                current_positions = _agent_positions(env)
+                current_goals = _agent_goals(env)
+                actions = agent_brain.get_actions(
+                    obs_dict=obs,
+                    device="cpu",
+                    positions=current_positions,
+                    goals=current_goals,
+                )
+                action_time += time.time() - action_tic
+                step_tic = time.time()
+                next_obs, rewards, terminated, truncated, additional_info = env.step(
+                    actions
+                )
+                env_step_time += time.time() - step_tic
+                done = terminated or truncated
+                if done:
+                    if verbose > 0:
+                        print(
+                            f", tasks completed: {env.get_num_tasks_completed()}/{len(env.tasks)}",
+                            end="",
+                        )
+                    tasks_completed = env.get_num_tasks_completed()
+                    completed_tasks[episode] = tasks_completed
+                    avg_delivery_times[episode] = (
+                        tasks_completed * env.avg_delivery_time
+                        + (len(env.tasks) - tasks_completed) * env.step_limit
+                    ) / len(env.tasks)
+                    avg_manhattan_times[episode] = env.avg_manhattan_distance
 
-            memory_push_tic = time.time()
-            if isinstance(memory, GATReplayBuffer):
-                if obs:
-                    memory.push(
-                        *build_gat_transition(
-                            obs=obs,
-                            actions=actions,
-                            rewards=rewards,
-                            next_obs=next_obs,
-                            terminated=terminated,
-                            additional_info=additional_info,
-                            current_positions=current_positions,
-                            next_positions=_agent_positions(env),
-                            current_goals=current_goals,
-                            next_goals=_agent_goals(env),
-                            dummy_obs=env._get_obs(dummy=True),
-                            num_agents=model_config.num_robots,
-                            view_shape=model_config.get_view_input_shape(),
-                            additional_input_size=model_config.get_additional_input_size(),
-                        )
-                    )
-            else:
-                for agent_id in obs:
-                    if agent_id in additional_info["blocked_agents"]:
-                        continue
-                    if agent_id not in rewards:
-                        # Same depot recycle case as GAT packing.
+                memory_push_tic = time.time()
+                if isinstance(memory, GATReplayBuffer):
+                    if obs:
                         memory.push(
-                            obs[agent_id],
-                            actions[agent_id],
-                            0.0,
-                            env._get_obs(dummy=True),
-                            True,
+                            *build_gat_transition(
+                                obs=obs,
+                                actions=actions,
+                                rewards=rewards,
+                                next_obs=next_obs,
+                                terminated=terminated,
+                                additional_info=additional_info,
+                                current_positions=current_positions,
+                                next_positions=_agent_positions(env),
+                                current_goals=current_goals,
+                                next_goals=_agent_goals(env),
+                                dummy_obs=env._get_obs(dummy=True),
+                                num_agents=model_config.num_robots,
+                                view_shape=model_config.get_view_input_shape(),
+                                additional_input_size=model_config.get_additional_input_size(),
+                            )
                         )
-                    elif agent_id in additional_info["tasks_done"]:
-                        memory.push(
-                            obs[agent_id],
-                            actions[agent_id],
-                            rewards[agent_id],
-                            env._get_obs(dummy=True),
-                            True,
-                        )
-                    elif agent_id in next_obs:
-                        memory.push(
-                            obs[agent_id],
-                            actions[agent_id],
-                            rewards[agent_id],
-                            next_obs[agent_id],
-                            terminated,
-                        )
-            memory_push_time += time.time() - memory_push_tic
-            obs = next_obs
-        if stopped:
-            break
-        if verbose > 0:
-            print(f", simulation: {time.time() - simulation_tic:.2f}s", end="")
-        if verbose > 1:
-            print(f"(action: {action_time:.2f}s", end="")
-            print(f", env step: {env_step_time:.2f}s", end="")
-            print(f", memory push: {memory_push_time:.2f}s)", end="")
-
-        # Score the window and snapshot the policy that just played it,
-        # before this episode's gradient updates.
-        if (episode + 1) % best_model_window == 0:
-            start = episode - best_model_window + 1
-            stop = episode + 1
-            sum_delivery_time = sum(avg_delivery_times[start:stop])
-            sum_manhattan_distance = sum(avg_manhattan_times[start:stop])
-            avg_window_completed_tasks = (
-                sum(completed_tasks[start:stop]) / best_model_window
-            )
-            ratio = sum_manhattan_distance / (sum_delivery_time + 0.0001)
-            if (
-                avg_window_completed_tasks > best_completed_tasks
-                or avg_window_completed_tasks == best_completed_tasks
-                and ratio > best_ratio
-            ):
-                best_model = copy.deepcopy(policy_net).cpu()
-                best_completed_tasks = avg_window_completed_tasks
-                best_ratio = ratio
-
-        optimize_tic = time.time()
-        sample_time = 0
-        policy_net.to(device)
-        for _ in range(num_batches if len(memory) else 0):
-            if should_stop is not None and should_stop():
-                stopped = True
+                else:
+                    for agent_id in obs:
+                        if agent_id in additional_info["blocked_agents"]:
+                            continue
+                        if agent_id not in rewards:
+                            # Same depot recycle case as GAT packing.
+                            memory.push(
+                                obs[agent_id],
+                                actions[agent_id],
+                                0.0,
+                                env._get_obs(dummy=True),
+                                True,
+                            )
+                        elif agent_id in additional_info["tasks_done"]:
+                            memory.push(
+                                obs[agent_id],
+                                actions[agent_id],
+                                rewards[agent_id],
+                                env._get_obs(dummy=True),
+                                True,
+                            )
+                        elif agent_id in next_obs:
+                            memory.push(
+                                obs[agent_id],
+                                actions[agent_id],
+                                rewards[agent_id],
+                                next_obs[agent_id],
+                                terminated,
+                            )
+                memory_push_time += time.time() - memory_push_tic
+                obs = next_obs
+            if stopped:
                 break
-            sample_tic = time.time()
-            # batch = memory.sample(batch_size)
-            sample_time += time.time() - sample_tic
-            optimize_model(
-                memory,
-                batch_size,
-                policy_net,
-                target_net,
-                optimizer,
-                gamma,
-                scaler,
-            )
-        if stopped:
+            if verbose > 0:
+                print(f", simulation: {time.time() - simulation_tic:.2f}s", end="")
+            if verbose > 1:
+                print(f"(action: {action_time:.2f}s", end="")
+                print(f", env step: {env_step_time:.2f}s", end="")
+                print(f", memory push: {memory_push_time:.2f}s)", end="")
+
+            # Score the window and snapshot the policy that just played it,
+            # before this episode's gradient updates.
+            if (episode + 1) % best_model_window == 0:
+                start = episode - best_model_window + 1
+                stop = episode + 1
+                sum_delivery_time = sum(avg_delivery_times[start:stop])
+                sum_manhattan_distance = sum(avg_manhattan_times[start:stop])
+                avg_window_completed_tasks = (
+                    sum(completed_tasks[start:stop]) / best_model_window
+                )
+                ratio = sum_manhattan_distance / (sum_delivery_time + 0.0001)
+                if (
+                    avg_window_completed_tasks > best_completed_tasks
+                    or avg_window_completed_tasks == best_completed_tasks
+                    and ratio > best_ratio
+                ):
+                    best_model = copy.deepcopy(policy_net).cpu()
+                    best_completed_tasks = avg_window_completed_tasks
+                    best_ratio = ratio
+
+            optimize_tic = time.time()
+            sample_time = 0
+            policy_net.to(device)
+            for _ in range(num_batches if len(memory) else 0):
+                if should_stop is not None and should_stop():
+                    stopped = True
+                    break
+                sample_tic = time.time()
+                # batch = memory.sample(batch_size)
+                sample_time += time.time() - sample_tic
+                optimize_model(
+                    memory,
+                    batch_size,
+                    policy_net,
+                    target_net,
+                    optimizer,
+                    gamma,
+                    scaler,
+                )
+            if stopped:
+                completed_episodes = episode + 1
+                if on_episode is not None:
+                    on_episode(completed_episodes, num_episodes)
+                break
+            if verbose > 0:
+                print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")
+                print(f", episode time: {time.time() - tic:.2f}s-", end="\r")
+            tic = time.time()
+            agent_brain.update_epsilon()
+
+            # Every {target_update_interval} episodes update Target Network and add model to history
+            if (episode + 1) % target_update_interval == 0:
+                target_net.load_state_dict(policy_net.state_dict())
             completed_episodes = episode + 1
             if on_episode is not None:
                 on_episode(completed_episodes, num_episodes)
@@ -465,37 +489,43 @@ def train(
             print(f", episode time: {time.time() - tic:.2f}s-", end="\n")
         tic = time.time()
         agent_brain.update_epsilon()
+        print()
 
-        # Every {target_update_interval} episodes update Target Network and add model to history
-        if (episode + 1) % target_update_interval == 0:
-            target_net.load_state_dict(policy_net.state_dict())
-        completed_episodes = episode + 1
-        if on_episode is not None:
-            on_episode(completed_episodes, num_episodes)
-    print()
+        if best_model is None and completed_episodes:
+            best_model = copy.deepcopy(policy_net).cpu()
 
-    if best_model is None and completed_episodes:
-        best_model = copy.deepcopy(policy_net).cpu()
-
-    avg_completed_tasks = get_window_avg(completed_tasks, best_model_window)
-    window_avg_delivery_times = get_window_avg(avg_delivery_times, best_model_window)
-    window_avg_manhattan_times = get_window_avg(avg_manhattan_times, best_model_window)
-
-    if plot:
-        plot_avg_delivery_times(
-            avg_delivery_times=window_avg_delivery_times,
-            avg_manhattan_times=window_avg_manhattan_times,
-            path=plot_path,
-            checkpoint_name=model_config.get_params_string(),
-            window_size=best_model_window,
+        avg_completed_tasks = get_window_avg(completed_tasks, best_model_window)
+        window_avg_delivery_times = get_window_avg(
+            avg_delivery_times, best_model_window
+        )
+        window_avg_manhattan_times = get_window_avg(
+            avg_manhattan_times, best_model_window
         )
 
-    return (
-        best_model,
-        avg_completed_tasks,
-        window_avg_delivery_times,
-        window_avg_manhattan_times,
-    )
+        if plot:
+            plot_avg_delivery_times(
+                avg_delivery_times=window_avg_delivery_times,
+                avg_manhattan_times=window_avg_manhattan_times,
+                path=plot_path,
+                checkpoint_name=model_config.get_params_string(),
+                window_size=best_model_window,
+            )
+
+        return (
+            best_model,
+            avg_completed_tasks,
+            window_avg_delivery_times,
+            window_avg_manhattan_times,
+        )
+    finally:
+        policy_net = None
+        target_net = None
+        optimizer = None
+        scaler = None
+        memory = None
+        agent_brain = None
+        model = None
+        release_cuda_memory()
 
 
 def _train_worker(args: tuple) -> ModelConfig:

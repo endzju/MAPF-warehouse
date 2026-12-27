@@ -197,6 +197,20 @@ def test_stop_job_cancels_only_that_network():
     assert snapshot()["running"] == 0
 
 
+def test_start_training_rejects_gat_defaults_that_do_not_fit_in_memory():
+    architecture = add_block(empty_architecture(), "gnn")
+    with pytest.raises(ValueError, match="GAT"):
+        start_training(
+            _request(
+                architecture=architecture,
+                max_robots=60,
+                buffer_length=500000,
+                batch_size=16384,
+            )
+        )
+    assert snapshot()["jobs"] == []
+
+
 def test_clear_stopped_and_finished_remove_only_those_jobs():
     def fake_train(request, job_id):
         if request["suffix"] == "stop-me":

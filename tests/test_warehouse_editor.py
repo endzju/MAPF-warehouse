@@ -43,20 +43,49 @@ def test_create_makes_an_empty_floor_map():
 
 
 def test_paint_places_the_selected_cell_type():
-    create_map(3, 3, "paint")
+    create_map(6, 6, "paint")
     paint_cell(1, 0, "wall")
-    paint_cell(0, 1, "input")
-    paint_cell(2, 1, "output")
-    paint_cell(1, 2, "storage", 6)
+    paint_cell(0, 5, "input")
+    paint_cell(5, 5, "output")
+    paint_cell(3, 2, "storage", 6)
     paint_cell(1, 0, "floor")
     warehouse_map = warehouse_editor.current_map()
 
     assert isinstance(warehouse_map.get_cell((1, 0)), FloorCell)
-    assert warehouse_map.get_cell((0, 1)).depot_type == DepotType.INPUT
-    assert warehouse_map.get_cell((2, 1)).depot_type == DepotType.OUTPUT
-    assert warehouse_map.get_storage_cell((1, 2)).max_capacity == 6
+    assert warehouse_map.get_cell((0, 5)).depot_type == DepotType.INPUT
+    assert warehouse_map.get_cell((5, 5)).depot_type == DepotType.OUTPUT
+    assert warehouse_map.get_storage_cell((3, 2)).max_capacity == 6
     paint_cell(0, 0, "wall")
     assert isinstance(warehouse_map.get_cell((0, 0)), ObstacleCell)
+
+
+def test_storage_cannot_be_placed_within_two_cells_of_a_depot():
+    create_map(8, 8, "clearance")
+    paint_cell(1, 1, "input")
+    warehouse_map = warehouse_editor.current_map()
+
+    with pytest.raises(ValueError, match="within 2 cells"):
+        paint_cell(3, 3, "storage")
+    with pytest.raises(ValueError, match="within 2 cells"):
+        paint_cell(1, 1, "storage")
+    assert warehouse_map.get_storage_cells() == {}
+
+    paint_cell(4, 1, "storage", 5)
+    assert warehouse_map.get_storage_cell((4, 1)).max_capacity == 5
+
+
+def test_placing_a_depot_clears_storage_within_two_cells():
+    create_map(8, 8, "clear")
+    paint_cell(4, 4, "storage", 4)
+    paint_cell(6, 4, "storage", 4)
+    paint_cell(7, 4, "storage", 4)
+    paint_cell(4, 4, "output")
+    warehouse_map = warehouse_editor.current_map()
+
+    assert warehouse_map.get_cell((4, 4)).depot_type == DepotType.OUTPUT
+    assert (6, 4) not in warehouse_map.get_storage_cells()
+    assert isinstance(warehouse_map.get_cell((6, 4)), FloorCell)
+    assert warehouse_map.get_storage_cell((7, 4)).max_capacity == 4
 
 
 def test_save_and_load_roundtrip(tmp_path):

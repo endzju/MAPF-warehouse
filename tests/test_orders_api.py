@@ -1,5 +1,7 @@
 import pytest
 
+from helpers import run_until
+from utils.enums import OrderStatus
 from web.app import server
 from web.orders_api import parse_order_payload
 
@@ -94,7 +96,7 @@ def test_post_order_returns_500_when_queue_fails(client, small_sim, monkeypatch)
     assert response.get_json()["error"] == "Internal server error."
 
 
-def test_get_order_returns_id_and_status(client):
+def test_get_order_returns_id_status_and_task_counts(client):
     created = client.post(
         "/api/orders",
         json={
@@ -105,7 +107,12 @@ def test_get_order_returns_id_and_status(client):
     order_id = created.get_json()["order_id"]
     response = client.get(f"/api/orders/{order_id}")
     assert response.status_code == 200
-    assert response.get_json() == {"order_id": order_id, "status": "QUEUED"}
+    assert response.get_json() == {
+        "order_id": order_id,
+        "status": "QUEUED",
+        "completed_tasks": 0,
+        "total_tasks": 2,
+    }
 
 
 def test_get_order_returns_in_progress_after_activation(client, small_sim):
@@ -123,6 +130,32 @@ def test_get_order_returns_in_progress_after_activation(client, small_sim):
     assert response.get_json() == {
         "order_id": order_id,
         "status": "IN_PROGRESS",
+        "completed_tasks": 0,
+        "total_tasks": 1,
+    }
+
+
+def test_get_order_returns_completed_task_counts(client, small_sim):
+    created = client.post(
+        "/api/orders",
+        json={
+            "containers_to_import": ["Pojemnik A"],
+            "containers_to_export": ["C"],
+        },
+    )
+    order_id = created.get_json()["order_id"]
+    run_until(
+        small_sim,
+        lambda: small_sim.get_order_info(order_id).order_status
+        == OrderStatus.COMPLETED,
+    )
+    response = client.get(f"/api/orders/{order_id}")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "order_id": order_id,
+        "status": "COMPLETED",
+        "completed_tasks": 2,
+        "total_tasks": 2,
     }
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from io import BytesIO
 from pathlib import Path
 
@@ -18,9 +19,11 @@ from web.evaluation_form import (
 )
 
 EVAL_DIR = Path(__file__).resolve().parents[1] / "training" / "data" / "eval"
+PLOTS_DIR = Path(__file__).resolve().parents[1] / "training" / "neural_networks" / "plots"
 THROUGHPUT = "throughput"
 EFFICIENCY = "efficiency"
 PLOT_CHOICES = (THROUGHPUT, EFFICIENCY)
+_DECAY_TOKEN = re.compile(r"_d\d{4}")
 
 
 def parse_plot_request(values: dict, models: list[dict] | None = None) -> dict:
@@ -198,3 +201,37 @@ def _figure_src(figure: Figure, dpi: int = 140) -> str:
     figure.savefig(buffer, format="png", dpi=dpi, bbox_inches="tight")
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
     return f"data:image/png;base64,{encoded}"
+
+
+def find_training_plot(model: dict, plots_dir: Path | None = None) -> Path | None:
+    """Return the saved training plot for a trained model, if one exists."""
+    root = (plots_dir or PLOTS_DIR).resolve()
+    folder = str(model.get("folder") or "")
+    filename = str(model.get("file") or "")
+    if Path(folder).name != folder or Path(filename).name != filename:
+        return None
+    stem = Path(filename).stem
+    names = [f"{stem}.png", f"{stem}_avg_delivery_times.png"]
+    decayless = _DECAY_TOKEN.sub("", stem)
+    if decayless != stem:
+        names.extend([f"{decayless}.png", f"{decayless}_avg_delivery_times.png"])
+    for name in names:
+        path = _safe_plot_file(root, folder, name)
+        if path is not None:
+            return path
+    return None
+
+
+def training_plot_src(model: dict, plots_dir: Path | None = None) -> str:
+    path = find_training_plot(model, plots_dir)
+    if path is None:
+        raise FileNotFoundError(model.get("full_name") or model.get("id") or "model")
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
+def _safe_plot_file(root: Path, folder: str, filename: str) -> Path | None:
+    path = (root / folder / filename).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        return None
+    return path

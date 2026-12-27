@@ -1,20 +1,7 @@
-
-
-
-order manager ma 2 funkcje do anulowania orderu, powinnien zwracac bool
-
-order_status to powinno byc enum nie string
-
 task manager przechowuje wszystkie taski jako dict, nie rozdziela na active i closed
-get_task_status zamieniamy na is_task_completed zwracający bool
-get_next_target ogarnia robot manager
-
-id w storageCell jest niepotrzebne
 
 depot nie ma metod, robot_manager zarządza robotami,
 depot jest tylko informacją dla magazynu jakim jest polem
-
-zdjęcia wykresów nie będą zapisywane ponieważ nie ma takiej potrzeby
 
 podgląd wykresu treningów przeniesiony do zakładki Plots
 
@@ -24,6 +11,7 @@ dodany został podgląd obciążenia cpu/gpu/ram/vram
 
 w ewaluacji i wyświetlaniu wykresów dodano wybór ilości robotów.
 
+task manager nie ma podziału na zadań na aktywne, nie aktywne, ... tylko ma jeden słownik na wszystkie. 
 
 
 zamiana enum RobotStatus na:
@@ -56,15 +44,15 @@ class GoalType(StrEnum):
     DROP = "DROP"
     LEAVE = "LEAVE"
 
-,
-OperationType (do konfiguracji i zapisu pliku konfiguracji .json)     ENTER = "ENTER"
+OperationType (do konfiguracji i zapisu pliku konfiguracji .json)     
+    ENTER = "ENTER"
     LEAVE = "LEAVE"
     BASE_SHELL_INTERACTION = "BASE_SHELL_INTERACTION"
     PER_LEVEL_SHELL_INTERACTION = "PER_LEVEL_SHELL_INTERACTION"
     MOVE = "MOVE" 
 
 
-    class PlacementStrategy(StrEnum):
+class PlacementStrategy(StrEnum):
     RANDOM = "RANDOM"
     CLOSEST = "CLOSEST"
     EVENLY = "EVENLY"

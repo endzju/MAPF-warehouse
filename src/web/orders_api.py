@@ -36,7 +36,12 @@ def register_orders_api(server: Flask) -> None:
         if info is None:
             return jsonify({"error": "Order not found."}), 404
         return jsonify(
-            {"order_id": info.order_id, "status": str(info.order_status)}
+            {
+                "order_id": info.order_id,
+                "status": str(info.order_status),
+                "completed_tasks": info.num_completed,
+                "total_tasks": info.num_total,
+            }
         ), 200
 
     @server.get("/api/warehouse")

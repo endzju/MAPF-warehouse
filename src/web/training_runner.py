@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import atexit
+import multiprocessing as mp
+import queue
 import threading
+import time
 from copy import deepcopy
 from inspect import signature
 
@@ -18,9 +22,12 @@ _EVAL_SIMULATIONS = 3
 _TERMINAL = {STOPPED, FINISHED, ERROR}
 _ACTIVE = {RUNNING, STOPPING}
 
+_STOP_GRACE_SECONDS = 30.0
+
 _lock = threading.Lock()
 _jobs: list[dict] = []
 _threads: dict[int, threading.Thread] = {}
+_processes: dict[int, mp.Process] = {}
 _next_id = 1
 _max_concurrent = 1
 _message = ""
@@ -85,6 +92,9 @@ def set_max_concurrent(value) -> int:
 def start_training(request: dict, train_fn=None) -> dict:
     """Adds a training request to the queue and starts jobs up to the limit."""
     global _next_id, _train_fn, _message
+    from training.train.device_memory import ensure_training_memory_fits
+
+    ensure_training_memory_fits(request)
     with _lock:
         if train_fn is not None:
             _train_fn = train_fn
@@ -140,6 +150,7 @@ def clear_jobs(status: str) -> None:
         for job in _jobs:
             if job["status"] == status:
                 _threads.pop(job["id"], None)
+                _processes.pop(job["id"], None)
                 continue
             kept.append(job)
         _jobs[:] = kept
@@ -159,17 +170,21 @@ def stop_training() -> None:
 
 def reset_training_state() -> None:
     """Clears runner state. Used by tests."""
-    global _jobs, _threads, _next_id, _max_concurrent, _message, _train_fn
+    global _jobs, _threads, _processes, _next_id, _max_concurrent, _message, _train_fn
     stop_training()
     threads = []
+    processes = []
     with _lock:
         threads = list(_threads.values())
+        processes = list(_processes.values())
     for thread in threads:
         if thread.is_alive():
             thread.join(timeout=5)
+    _terminate_processes(processes)
     with _lock:
         _jobs = []
         _threads = {}
+        _processes = {}
         _next_id = 1
         _max_concurrent = 1
         _message = ""
@@ -270,7 +285,10 @@ def _run_job(job_id: int, train_fn) -> None:
     if request is None:
         return
     try:
-        _call_train(train_fn, request, job_id)
+        if train_fn is _run_training:
+            _run_training_process(job_id, request)
+        else:
+            _call_train(train_fn, request, job_id)
         with _lock:
             job = _job_unlocked(job_id)
             if job is None:
@@ -287,10 +305,17 @@ def _run_job(job_id: int, train_fn) -> None:
         with _lock:
             job = _job_unlocked(job_id)
             if job is not None:
-                job["status"] = ERROR
-                job["message"] = str(exc) or "Training failed."
-    _refresh_message()
-    _pump()
+                if job["stop"].is_set() or job["status"] == STOPPING:
+                    job["status"] = STOPPED
+                    job["message"] = "Stopped"
+                else:
+                    job["status"] = ERROR
+                    job["message"] = str(exc) or "Training failed."
+    finally:
+        with _lock:
+            _processes.pop(job_id, None)
+        _refresh_message()
+        _pump()
 
 
 def _set_progress(job_id: int, completed: int, total: int) -> None:
@@ -374,10 +399,17 @@ def _model_config_from_request(request: dict, device_name: str | None = None):
     )
 
 
-def _run_training(request: dict, job_id: int) -> None:
+def _run_training(
+    request: dict,
+    job_id: int | None = None,
+    should_stop=None,
+    on_episode=None,
+    on_evaluating=None,
+) -> None:
     import torch
 
     from training.core.MultiRobotGridEnv import MultiRobotGridEnv
+    from training.train.device_memory import release_cuda_memory
     from training.train.evaluate import evaluate
     from training.train.train import train
 
@@ -390,37 +422,159 @@ def _run_training(request: dict, job_id: int) -> None:
         env_params["output_depots"] = warehouse["output_depots"]
     env = MultiRobotGridEnv(**env_params, stuck_time=6)
 
+    if should_stop is None:
+        def should_stop() -> bool:
+            return stop_requested(job_id)
+
+    if on_episode is None:
+        def on_episode(completed: int, total: int) -> None:
+            _set_progress(job_id, completed, total)
+
+    best_model = None
+    try:
+        train_results = train(
+            env=env,
+            model_config=model_config,
+            verbose=1,
+            plot=False,
+            should_stop=should_stop,
+            on_episode=on_episode,
+            **model_config.get_train_params(),
+        )
+        best_model, _, _, _ = train_results
+        if best_model is None:
+            return
+        model_path = model_config.get_model_path()
+        model_path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(best_model.state_dict(), model_path)
+
+        if request["evaluate_after_training"] and not should_stop():
+            if on_evaluating is not None:
+                on_evaluating()
+            elif job_id is not None:
+                with _lock:
+                    job = _job_unlocked(job_id)
+                    if job is not None and job["status"] == RUNNING:
+                        job["message"] = "Evaluating"
+                        _set_message_unlocked()
+            eval_env = MultiRobotGridEnv(**env_params, stuck_time=6)
+            evaluate(
+                num_simulations=_EVAL_SIMULATIONS,
+                env=eval_env,
+                model=best_model,
+            )
+    finally:
+        best_model = None
+        release_cuda_memory()
+
+
+def _training_child(request: dict, stop_event, result_queue) -> None:
     def should_stop() -> bool:
-        return stop_requested(job_id)
+        return stop_event.is_set()
 
     def on_episode(completed: int, total: int) -> None:
-        _set_progress(job_id, completed, total)
+        result_queue.put(("progress", completed, total))
 
-    train_results = train(
-        env=env,
-        model_config=model_config,
-        verbose=1,
-        plot=False,
-        should_stop=should_stop,
-        on_episode=on_episode,
-        **model_config.get_train_params(),
-    )
-    best_model, _, _, _ = train_results
-    if best_model is None:
-        return
-    model_path = model_config.get_model_path()
-    model_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(best_model.state_dict(), model_path)
+    def on_evaluating() -> None:
+        result_queue.put(("evaluating", None, None))
 
-    if request["evaluate_after_training"] and not stop_requested(job_id):
-        with _lock:
-            job = _job_unlocked(job_id)
-            if job is not None and job["status"] == RUNNING:
-                job["message"] = "Evaluating"
-                _set_message_unlocked()
-        eval_env = MultiRobotGridEnv(**env_params, stuck_time=6)
-        evaluate(
-            num_simulations=_EVAL_SIMULATIONS,
-            env=eval_env,
-            model=best_model,
+    try:
+        _run_training(
+            request,
+            should_stop=should_stop,
+            on_episode=on_episode,
+            on_evaluating=on_evaluating,
         )
+        result_queue.put(("done", None, None))
+    except Exception as exc:
+        result_queue.put(("error", str(exc) or "Training failed.", None))
+
+
+def _drain_training_queue(job_id: int, result_queue) -> str | None:
+    error = None
+    while True:
+        try:
+            kind, first, second = result_queue.get_nowait()
+        except queue.Empty:
+            break
+        if kind == "progress":
+            _set_progress(job_id, int(first), int(second))
+        elif kind == "evaluating":
+            with _lock:
+                job = _job_unlocked(job_id)
+                if job is not None and job["status"] == RUNNING:
+                    job["message"] = "Evaluating"
+                    _set_message_unlocked()
+        elif kind == "error":
+            error = str(first) or "Training failed."
+    return error
+
+
+def _run_training_process(job_id: int, request: dict) -> None:
+    ctx = mp.get_context("spawn")
+    stop_event = ctx.Event()
+    result_queue = ctx.Queue()
+    process = ctx.Process(
+        target=_training_child,
+        args=(request, stop_event, result_queue),
+        daemon=False,
+        name=f"training-proc-{job_id}",
+    )
+    with _lock:
+        _processes[job_id] = process
+    process.start()
+    stop_started = None
+    error = None
+    try:
+        while process.is_alive():
+            drained = _drain_training_queue(job_id, result_queue)
+            if drained:
+                error = drained
+            if stop_requested(job_id):
+                stop_event.set()
+                if stop_started is None:
+                    stop_started = time.monotonic()
+                elif time.monotonic() - stop_started >= _STOP_GRACE_SECONDS:
+                    process.terminate()
+                    break
+            process.join(timeout=0.2)
+        process.join(timeout=2)
+        drained = _drain_training_queue(job_id, result_queue)
+        if drained:
+            error = drained
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=2)
+        if error:
+            raise RuntimeError(error)
+        if process.exitcode not in (0, None) and not stop_requested(job_id):
+            raise RuntimeError("Training process exited unexpectedly.")
+    finally:
+        if process.is_alive():
+            process.terminate()
+            process.join(timeout=2)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=1)
+
+
+def _terminate_processes(processes: list) -> None:
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+    for process in processes:
+        process.join(timeout=2)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=1)
+
+
+def _shutdown_training_processes() -> None:
+    with _lock:
+        processes = list(_processes.values())
+        for job in _jobs:
+            job["stop"].set()
+    _terminate_processes(processes)
+
+
+atexit.register(_shutdown_training_processes)

@@ -11,7 +11,7 @@ from ctypes import wintypes
 
 _cpu_sample: tuple[int, int] | None = None
 _gpu_cache: tuple[float, dict] | None = None
-_GPU_CACHE_SECONDS = 0.4
+_GPU_CACHE_SECONDS = 1.0
 _AVERAGE_SECONDS = 5.0
 _MIN_SAMPLE_GAP = 0.2
 _history: deque[tuple[float, dict]] = deque()
@@ -259,7 +259,7 @@ def _gpu_usage() -> dict:
     now = time.monotonic()
     if _gpu_cache and now - _gpu_cache[0] < _GPU_CACHE_SECONDS:
         return dict(_gpu_cache[1])
-    usage = _nvidia_smi_usage() or _torch_vram_usage() or {
+    usage = _nvidia_smi_usage() or {
         "percent": None,
         "used": None,
         "total": None,
@@ -296,20 +296,3 @@ def _nvidia_smi_usage() -> dict | None:
     except ValueError:
         return None
     return {"percent": percent, "used": used, "total": total}
-
-
-def _torch_vram_usage() -> dict | None:
-    try:
-        import torch
-    except ImportError:
-        return None
-    if not torch.cuda.is_available():
-        return None
-    free, total = torch.cuda.mem_get_info()
-    used = int(total - free)
-    percent = None
-    try:
-        percent = float(torch.cuda.utilization())
-    except Exception:
-        percent = None
-    return {"percent": percent, "used": used, "total": int(total)}

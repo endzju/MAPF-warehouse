@@ -170,8 +170,28 @@ class RobotManager:
             source = self._warehouse.locate_container(task.container, robot.pos)
             robot.set_goal(source, GoalType.PICK)
         else:
-            exit_pos = self._warehouse.get_closest_exit_position(robot.pos)
+            exit_pos = self._choose_exit_position(robot)
             robot.set_goal(exit_pos, GoalType.LEAVE)
+
+    def _choose_exit_position(self, robot: DeliveryRobot) -> tuple[int, int] | None:
+        """Picks the output depot with the lowest distance plus current demand."""
+        depots = sorted(self._warehouse.get_output_depot_positions())
+        if not depots:
+            return None
+        demand = {depot: 0 for depot in depots}
+        for other in self._active_robots.values():
+            if other.id == robot.id or other.goal_type != GoalType.LEAVE:
+                continue
+            if other.destination in demand:
+                demand[other.destination] += 1
+        return min(
+            depots,
+            key=lambda depot: (
+                manhattan_distance(robot.pos, depot) + demand[depot],
+                manhattan_distance(robot.pos, depot),
+                depot,
+            ),
+        )
 
     def _plan_drop(self, robot: DeliveryRobot) -> None:
         if robot.reserved_drop_pos is None:

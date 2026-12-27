@@ -26,7 +26,7 @@ Read an order:
 curl http://127.0.0.1:8050/api/orders/15
 ```
 
-A found order returns `200 OK` and `{"order_id": 15, "status": "IN_PROGRESS"}`. Status is one of `QUEUED`, `IN_PROGRESS`, `COMPLETED`, or `CANCELED`. A missing order returns `404 Not Found`. Unexpected failures return `500 Internal Server Error`.
+A found order returns `200 OK` and `{"order_id": 15, "status": "IN_PROGRESS", "completed_tasks": 2, "total_tasks": 3}`. Status is one of `QUEUED`, `IN_PROGRESS`, `COMPLETED`, or `CANCELED`. A missing order returns `404 Not Found`. Unexpected failures return `500 Internal Server Error`.
 
 List containers currently stored in the warehouse:
 

@@ -384,6 +384,68 @@ body {
     cursor: not-allowed;
 }
 
+.inventory-table-wrap {
+    height: 240px;
+    margin-top: 10px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+}
+
+.inventory-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.inventory-table th,
+.inventory-table td {
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    font-size: 13px;
+}
+
+.inventory-table th {
+    position: sticky;
+    top: 0;
+    background: #fff;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.inventory-sort {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+
+.inventory-sort.active {
+    color: var(--ink);
+}
+
+.inventory-qty {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    width: 72px;
+}
+
+.inventory-table th:last-child {
+    text-align: right;
+}
+
+.inventory-empty {
+    color: var(--muted);
+}
+
 .config-page {
     max-width: 720px;
     padding: 16px;
@@ -929,6 +991,44 @@ body {
     word-break: break-all;
 }
 
+.plots-model-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.plots-model-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.plots-model-row .evaluation-model-list {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-top: 0;
+}
+
+.plots-training-show {
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--ink);
+    background: #fff;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.plots-training-show:hover {
+    background: #f7f5f0;
+}
+
 .evaluation-run .training-queue-row {
     grid-template-columns: minmax(0, 1fr) auto auto;
 }
@@ -979,6 +1079,55 @@ body {
 .plots-chart {
     width: 62%;
     max-width: 62%;
+}
+
+.plot-training-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(28, 31, 36, 0.45);
+}
+
+.plot-training-popup {
+    position: relative;
+    width: min(980px, 100%);
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+    padding: 20px 20px 18px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+}
+
+.plot-training-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: #b42318;
+    color: #fffcf7;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.plot-training-title {
+    margin: 0 36px 12px 0;
+    font-size: 15px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.plot-training-image {
+    display: block;
+    width: 100%;
+    height: auto;
 }
 
 .training-split {
@@ -1279,6 +1428,19 @@ body {
     }
 
     .training-run-toolbar {
+        flex-wrap: wrap;
+    }
+
+    .evaluation-folder-bar {
+        flex-wrap: wrap;
+    }
+
+    .evaluation-folder-bar details,
+    .evaluation-folder-actions {
+        flex: 1 1 100%;
+    }
+
+    .plots-model-row {
         flex-wrap: wrap;
     }
 }

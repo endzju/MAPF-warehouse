@@ -69,6 +69,18 @@ def test_pick_and_drop_update_the_map_file(warehouse, small_map_path):
     assert [c.id for c in loaded.get_containers_at_position((2, 2))] == [1, 3]
 
 
+def test_deferred_persist_writes_once_on_flush(warehouse, small_map_path):
+    warehouse.set_defer_persist(True)
+    warehouse.pop_container((2, 2))
+    loaded = Warehouse()
+    loaded.load_map(small_map_path)
+    assert [c.id for c in loaded.get_containers_at_position((2, 2))] == [1, 2]
+
+    warehouse.flush_map()
+    loaded.load_map(small_map_path)
+    assert [c.id for c in loaded.get_containers_at_position((2, 2))] == [1]
+
+
 def test_stored_and_removed_containers_update_counters(warehouse):
     new = Container(10, "NEW")
     warehouse.on_container_stored(new)

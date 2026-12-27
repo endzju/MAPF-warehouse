@@ -4,6 +4,11 @@ import numpy as np
 import torch
 
 from training.neural_networks.architectures.gat import build_edge_features
+from training.train.device_memory import (
+    available_ram_bytes,
+    format_gb,
+    gat_replay_buffer_bytes,
+)
 
 
 class ReplayBuffer(ABC):
@@ -111,6 +116,22 @@ class GATReplayBuffer(ReplayBuffer):
 
         self.ptr = 0
         self.size = 0
+
+        additional_input_size = (
+            additional_input_shape[0]
+            if additional_input_shape
+            else 0
+        )
+        needed = gat_replay_buffer_bytes(
+            capacity, num_agents, view_shape, additional_input_size
+        )
+        available = available_ram_bytes()
+        if available is not None and needed > int(available * 0.45):
+            raise ValueError(
+                "GAT replay buffer needs about "
+                f"{format_gb(needed)} RAM for {num_agents} robots and "
+                f"buffer length {capacity}. Reduce Buffer length or Max number of robots."
+            )
 
         # Obserwacje wszystkich agentów
         self.views = np.zeros(

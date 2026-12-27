@@ -149,7 +149,13 @@ class DecisionManager:
         """Observations and returned actions are keyed by robot id."""
         if not observations:
             return {}
-        actions = self._action_agent.get_actions(observations, self._device)
+        previous_threads = torch.get_num_threads()
+        # Small batched views run faster, and with less CPU, on one thread.
+        torch.set_num_threads(1)
+        try:
+            actions = self._action_agent.get_actions(observations, self._device)
+        finally:
+            torch.set_num_threads(previous_threads)
         return {
             int(robot_id): self.int_to_action(number)
             for robot_id, number in actions.items()

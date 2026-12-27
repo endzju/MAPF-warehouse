@@ -1,7 +1,8 @@
 import dash
-from dash import Input, Output, Patch, State, callback, ctx, dcc, html, no_update
+from dash import Input, Output, State, callback, ctx, dcc, html, no_update
 
 from utils.enums import SimulationStatus
+from web.inventory_view import filter_items, sort_items, warehouse_items
 from web.simulation_runner import (
     advance_realtime,
     get_simulation,
@@ -11,9 +12,11 @@ from web.simulation_runner import (
     tick_fraction,
 )
 from web.steering import steer_click
-from web.warehouse_figure import build_figure, moving_parts, storage_labels
+from web.warehouse_figure import build_figure, figure_update
 
 dash.register_page(__name__, path="/", name="Simulation", order=0)
+
+_DEFAULT_INVENTORY_SORT = {"column": "label", "descending": False}
 
 
 def layout(**_query):
@@ -209,6 +212,28 @@ def layout(**_query):
                         ),
                     ],
                 ),
+                html.Div(
+                    className="panel",
+                    children=[
+                        html.H2("Container search"),
+                        html.Label("Label", className="config-label"),
+                        dcc.Input(
+                            id="inventory-search",
+                            type="text",
+                            value="",
+                            placeholder="Container label",
+                            debounce=False,
+                            className="config-input",
+                        ),
+                        html.Div(
+                            className="inventory-table-wrap",
+                            children=_inventory_table(
+                                _inventory_rows("", _DEFAULT_INVENTORY_SORT),
+                                _DEFAULT_INVENTORY_SORT,
+                            ),
+                        ),
+                    ],
+                ),
             ],
         ),
         dcc.Interval(id="sim-interval", interval=100, disabled=stopped),
@@ -216,6 +241,8 @@ def layout(**_query):
         dcc.Store(id="selected-robot"),
         dcc.Store(id="map-click"),
         dcc.Store(id="view-sig"),
+        dcc.Store(id="inventory-sort", data=_DEFAULT_INVENTORY_SORT),
+        dcc.Store(id="inventory-sig"),
     ],
 )
 
@@ -228,37 +255,86 @@ def _page_state(simulation, tick_fraction: float = 0.0) -> dict:
     )
 
 
-def _view_signature(state: dict, selected_id: int | None, labels: list) -> dict:
-    robots = []
-    for robot in state["robots"]:
-        pos = robot["display_pos"]
-        robots.append(
+def _inventory_rows(query: str | None, sort: dict | None) -> list[dict]:
+    sort = sort or _DEFAULT_INVENTORY_SORT
+    items = warehouse_items(get_simulation().get_container_catalog())
+    return sort_items(
+        filter_items(items, query),
+        column=sort.get("column", "label"),
+        descending=bool(sort.get("descending")),
+    )
+
+
+def _inventory_sort_label(column: str, text: str, sort: dict) -> str:
+    if sort.get("column") != column:
+        return text
+    return f"{text} ↓" if sort.get("descending") else f"{text} ↑"
+
+
+def _inventory_sort_class(column: str, sort: dict) -> str:
+    return (
+        "inventory-sort active"
+        if sort.get("column") == column
+        else "inventory-sort"
+    )
+
+
+def _inventory_body(items: list[dict]):
+    if not items:
+        return [
+            html.Tr(
+                html.Td(
+                    "No matching containers.",
+                    colSpan=2,
+                    className="inventory-empty",
+                )
+            )
+        ]
+    return [
+        html.Tr(
             [
-                robot["id"],
-                None if pos is None else [round(pos[0], 4), round(pos[1], 4)],
-                robot["container"] is not None,
-                robot.get("manual_target"),
+                html.Td(item["label"]),
+                html.Td(item["quantity"], className="inventory-qty"),
             ]
         )
-    return {"robots": robots, "labels": labels, "selected": selected_id}
+        for item in items
+    ]
 
 
-def _figure_update(layout, state, selected_id, previous):
-    """Full figure on the first draw, then only the parts that moved."""
-    labels = storage_labels(layout, state)
-    signature = _view_signature(state, selected_id, labels)
-    if previous == signature:
-        return no_update, no_update
-    if previous is None:
-        return build_figure(layout, state, selected_id), signature
-    scatter, images, shapes = moving_parts(layout, state, selected_id)
-    patched = Patch()
-    if previous.get("labels") != labels:
-        patched["data"][0]["text"] = [["" for _ in row] for row in labels]
-    patched["data"][1] = scatter
-    patched["layout"]["images"] = images
-    patched["layout"]["shapes"] = shapes
-    return patched, signature
+def _inventory_table(items: list[dict], sort: dict | None):
+    sort = sort or _DEFAULT_INVENTORY_SORT
+    return html.Table(
+        className="inventory-table",
+        children=[
+            html.Thead(
+                html.Tr(
+                    [
+                        html.Th(
+                            html.Button(
+                                _inventory_sort_label("label", "Label", sort),
+                                id="inventory-sort-label",
+                                className=_inventory_sort_class("label", sort),
+                                n_clicks=0,
+                            )
+                        ),
+                        html.Th(
+                            html.Button(
+                                _inventory_sort_label(
+                                    "quantity", "Quantity", sort
+                                ),
+                                id="inventory-sort-quantity",
+                                className=_inventory_sort_class(
+                                    "quantity", sort
+                                ),
+                                n_clicks=0,
+                            )
+                        ),
+                    ]
+                )
+            ),
+            html.Tbody(id="inventory-list", children=_inventory_body(items)),
+        ],
+    )
 
 
 def _efficiency(metrics: dict) -> str:
@@ -372,7 +448,7 @@ def update_simulation(
     manual = bool(steer and steer["manual"])
     arrived = bool(steer and steer["arrived"])
     layout = simulation.get_layout()
-    figure, signature = _figure_update(layout, state, selected_id, view_sig)
+    figure, signature = figure_update(layout, state, selected_id, view_sig)
     running = status in (SimulationStatus.ACTIVE, SimulationStatus.STOPPING)
     return (
         figure,
@@ -460,3 +536,56 @@ def toggle_random_orders(_clicks):
     enabled = not random_orders_enabled()
     set_random_orders(enabled)
     return "toggle on" if enabled else "toggle"
+
+
+@callback(
+    Output("inventory-sort", "data"),
+    Input("inventory-sort-label", "n_clicks"),
+    Input("inventory-sort-quantity", "n_clicks"),
+    State("inventory-sort", "data"),
+    prevent_initial_call=True,
+)
+def change_inventory_sort(_label_clicks, _quantity_clicks, sort):
+    trigger = ctx.triggered_id
+    value = ctx.triggered[0]["value"] if ctx.triggered else None
+    if not value or trigger not in (
+        "inventory-sort-label",
+        "inventory-sort-quantity",
+    ):
+        return no_update
+    column = "quantity" if trigger == "inventory-sort-quantity" else "label"
+    current = sort or _DEFAULT_INVENTORY_SORT
+    descending = (
+        not current.get("descending")
+        if current.get("column") == column
+        else False
+    )
+    return {"column": column, "descending": descending}
+
+
+@callback(
+    Output("inventory-list", "children"),
+    Output("inventory-sort-label", "children"),
+    Output("inventory-sort-label", "className"),
+    Output("inventory-sort-quantity", "children"),
+    Output("inventory-sort-quantity", "className"),
+    Output("inventory-sig", "data"),
+    Input("inventory-search", "value"),
+    Input("inventory-sort", "data"),
+    Input("sim-interval", "n_intervals"),
+    State("inventory-sig", "data"),
+)
+def refresh_inventory(query, sort, _n, previous):
+    sort = sort or _DEFAULT_INVENTORY_SORT
+    items = _inventory_rows(query, sort)
+    signature = {"query": query or "", "sort": sort, "items": items}
+    if previous == signature:
+        return no_update, no_update, no_update, no_update, no_update, no_update
+    return (
+        _inventory_body(items),
+        _inventory_sort_label("label", "Label", sort),
+        _inventory_sort_class("label", sort),
+        _inventory_sort_label("quantity", "Quantity", sort),
+        _inventory_sort_class("quantity", sort),
+        signature,
+    )

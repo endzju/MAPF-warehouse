@@ -1,11 +1,13 @@
 import pytest
-from helpers import OUTPUT_DEPOT, no_active_robots, run_until
+from helpers import OUTPUT_DEPOT, GreedyDecisionManager, no_active_robots, run_until
 
 from orders.task import Task
 from robots.delivery_robot import DeliveryRobot
 from robots.robot_manager import RobotManager
+from simulation.simulation_manager import SimulationManager
 from utils.enums import (
     Action,
+    DepotType,
     GoalType,
     OrderStatus,
     PlacementStrategy,
@@ -13,6 +15,8 @@ from utils.enums import (
     TaskType,
 )
 from warehouse.container import Container
+from warehouse.warehouse_cells import Depot, StorageCell
+from warehouse.warehouse_map import WarehouseMap
 
 A, B, C = Container(1, "A"), Container(2, "B"), Container(3, "C")
 NEW = Container(10, "NEW")
@@ -202,6 +206,52 @@ def test_cancel_retrieve_while_carrying_blocker(small_sim):
     assert wh.locate_container(A) == (2, 2)
     assert wh.locate_container(B) is not None, "blocker is put back into storage"
     assert wh.is_able_to_retrieve_containers([A])
+
+
+def _two_exit_sim(tmp_path, use_map) -> SimulationManager:
+    warehouse_map = WarehouseMap(8, 8)
+    warehouse_map.set_cell((0, 0), Depot((0, 0), DepotType.INPUT))
+    warehouse_map.set_cell((0, 7), Depot((0, 7), DepotType.OUTPUT))
+    warehouse_map.set_cell((7, 7), Depot((7, 7), DepotType.OUTPUT))
+    warehouse_map.set_cell((3, 3), StorageCell((3, 3), max_capacity=3))
+    path = tmp_path / "two_exits.json"
+    warehouse_map.save(path)
+    use_map(path)
+    return SimulationManager(seed=0, decision_manager=GreedyDecisionManager())
+
+
+def _activate(sim, robot_id: int, pos: tuple[int, int]) -> DeliveryRobot:
+    robot = sim.robot_manager._robots[robot_id]
+    task = Task(robot_id, Container(20 + robot_id, "T"), TaskType.STORE)
+    robot.activate(pos, task, None)
+    task.complete(0)
+    sim.robot_manager._inactive_robots.remove(robot)
+    sim.robot_manager._active_robots[robot.id] = robot
+    return robot
+
+
+def test_leaving_robot_uses_the_nearest_exit_when_depots_are_empty(
+    tmp_path, use_map
+):
+    sim = _two_exit_sim(tmp_path, use_map)
+    robot = _activate(sim, 0, (1, 6))
+    sim.robot_manager._plan(robot)
+    assert robot.destination == (0, 7)
+    assert robot.goal_type == GoalType.LEAVE
+
+
+def test_leaving_robot_avoids_a_crowded_exit(tmp_path, use_map):
+    sim = _two_exit_sim(tmp_path, use_map)
+    near, far = (0, 7), (7, 7)
+    # From (1, 6) the near exit costs 2 and the far exit costs 7.
+    # Six robots already heading to the near exit make its weight 8.
+    for robot_id in range(6):
+        other = _activate(sim, robot_id, (2, 6))
+        other.set_goal(near, GoalType.LEAVE)
+    robot = _activate(sim, 6, (1, 6))
+    sim.robot_manager._plan(robot)
+    assert robot.destination == far
+    assert robot.goal_type == GoalType.LEAVE
 
 
 def test_many_orders_complete_without_collisions(small_sim):

@@ -14,6 +14,20 @@ def test_save_and_load_roundtrip(tmp_path):
     original = build_small_map()
     original.save(path)
 
+
+def test_compact_save_roundtrip(tmp_path):
+    path = tmp_path / "map.json"
+    original = build_small_map()
+    original.save(path, compact=True)
+    assert "\n" not in path.read_text(encoding="utf-8")
+
+    loaded = WarehouseMap()
+    loaded.load(path)
+    assert loaded.get_containers_at_position((2, 2)) == [
+        Container(1, "A"),
+        Container(2, "B"),
+    ]
+
     loaded = WarehouseMap()
     loaded.load(str(path))
 

@@ -10,6 +10,8 @@ from warehouse.warehouse_map import WarehouseMap
 MAPS_DIR_NAME = "maps"
 MAX_SIDE = 60
 DEFAULT_CAPACITY = 4
+# Same square range as the output-depot zone used by the warehouse and training.
+DEPOT_CLEARANCE = 2
 
 _map = WarehouseMap()
 _name = ""
@@ -125,7 +127,11 @@ def paint_cell(x, y, kind: str, capacity=DEFAULT_CAPACITY) -> None:
     pos = (int(x), int(y))
     if not (0 <= pos[0] < _map.width and 0 <= pos[1] < _map.height):
         raise ValueError("That cell is outside the warehouse.")
+    if kind == "storage" and _near_depot(pos):
+        raise ValueError("Storage cannot be placed within 2 cells of a depot.")
     _map.set_cell(pos, _cell_for(kind, pos, capacity))
+    if kind in {"input", "output"}:
+        _clear_storage_near(pos)
 
 
 def figure_data() -> tuple[dict, dict]:
@@ -150,6 +156,26 @@ def figure_data() -> tuple[dict, dict]:
         ],
     }
     return layout, state
+
+
+def _near_depot(pos: tuple[int, int]) -> bool:
+    depots = (
+        _map.get_input_depot_positions() | _map.get_output_depot_positions()
+    )
+    return any(_in_depot_range(pos, depot) for depot in depots)
+
+
+def _clear_storage_near(depot: tuple[int, int]) -> None:
+    """Removes storage cells that sit within the depot clearance."""
+    for storage_pos in list(_map.get_storage_cells()):
+        if _in_depot_range(storage_pos, depot):
+            _map.set_cell(storage_pos, FloorCell(storage_pos))
+
+
+def _in_depot_range(pos: tuple[int, int], depot: tuple[int, int]) -> bool:
+    return (
+        max(abs(pos[0] - depot[0]), abs(pos[1] - depot[1])) <= DEPOT_CLEARANCE
+    )
 
 
 def _cell_for(kind: str, pos: tuple[int, int], capacity):

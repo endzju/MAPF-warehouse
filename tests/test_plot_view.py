@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 
 from web.evaluation_form import default_robot_counts_text
-from web.plot_view import build_plot_images, parse_plot_request
+from web.plot_view import (
+    build_plot_images,
+    find_training_plot,
+    parse_plot_request,
+    training_plot_src,
+)
 
 
 MODELS = [
@@ -73,3 +78,32 @@ def test_build_plot_images_requires_evaluation_data(tmp_path: Path):
             {"models": [MODELS[0]], "plots": ["efficiency"], "robot_counts": [10]},
             eval_dir=tmp_path,
         )
+
+
+def test_find_training_plot_matches_current_and_legacy_names(tmp_path: Path):
+    folder = tmp_path / "MLP_1024"
+    folder.mkdir()
+    current = folder / "v7_r60_u30_l500000_s32768_b4_g0950_t3000_d0995_search1.png"
+    current.write_bytes(b"png-current")
+    legacy = folder / "v7_r60_u30_l500000_s32768_b50_g0990_t3000_search1_avg_delivery_times.png"
+    legacy.write_bytes(b"png-legacy")
+    model = {
+        "id": "MLP_1024/v7_r60_u30_l500000_s32768_b4_g0950_t3000_d0995_search1.pth",
+        "full_name": "MLP_1024_v7_r60_u30_l500000_s32768_b4_g0950_t3000_d0995_search1",
+        "folder": "MLP_1024",
+        "file": "v7_r60_u30_l500000_s32768_b4_g0950_t3000_d0995_search1.pth",
+    }
+    older = {
+        "id": "MLP_1024/v7_r60_u30_l500000_s32768_b50_g0990_t3000_d0995_search1.pth",
+        "full_name": "MLP_1024_v7_r60_u30_l500000_s32768_b50_g0990_t3000_d0995_search1",
+        "folder": "MLP_1024",
+        "file": "v7_r60_u30_l500000_s32768_b50_g0990_t3000_d0995_search1.pth",
+    }
+
+    assert find_training_plot(model, tmp_path) == current
+    assert find_training_plot(older, tmp_path) == legacy
+    assert training_plot_src(model, tmp_path).startswith("data:image/png;base64,")
+    assert find_training_plot({**model, "file": "missing.pth"}, tmp_path) is None
+    assert find_training_plot({**model, "folder": "../MLP_1024"}, tmp_path) is None
+    with pytest.raises(FileNotFoundError):
+        training_plot_src({**model, "file": "missing.pth"}, tmp_path)

@@ -79,9 +79,7 @@ def evaluate(
 
     avg_delivery_time = mean(delivery_times) if delivery_times else 0.0
     manhattan_sum = sum(manhattan_delivery_times)
-    movement_efficiency = (
-        sum(delivery_times) / manhattan_sum if manhattan_sum else 0.0
-    )
+    movement_efficiency = sum(delivery_times) / manhattan_sum if manhattan_sum else 0.0
     # A hopeless policy can finish every episode with no completed delivery.
     robot_throughput_per_100ticks = (
         100 / avg_delivery_time * env.max_robots if avg_delivery_time else 0.0
@@ -124,7 +122,9 @@ def evaluation_data_path(model_config: ModelConfig) -> Path:
     )
 
 
-def missing_robot_counts(model_config: ModelConfig, eval_robot_list: list[int]) -> list[int]:
+def missing_robot_counts(
+    model_config: ModelConfig, eval_robot_list: list[int]
+) -> list[int]:
     data_path = evaluation_data_path(model_config)
     if not data_path.exists():
         return list(eval_robot_list)
@@ -184,9 +184,7 @@ def run_evaluation(
                 if should_stop is not None and should_stop():
                     stopped = True
                     break
-                done, pending = wait(
-                    pending, timeout=0.2, return_when=FIRST_COMPLETED
-                )
+                done, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
                 for future in done:
                     try:
                         completed_config = future.result()

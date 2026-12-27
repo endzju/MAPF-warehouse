@@ -42,7 +42,7 @@ class WarehouseMap:
                 raise ValueError(f"Cell {cell.pos} is defined more than once")
             self.set_cell(cell.pos, cell)
 
-    def save(self, path: str | Path):
+    def save(self, path: str | Path, *, compact: bool = False):
         data = {
             "width": self._width,
             "height": self._height,
@@ -53,8 +53,13 @@ class WarehouseMap:
 
         path = Path(path)
         temporary = path.with_name(path.name + ".tmp")
+        dump_kwargs = {"ensure_ascii": False}
+        if compact:
+            dump_kwargs["separators"] = (",", ":")
+        else:
+            dump_kwargs["indent"] = 4
         with temporary.open("w", encoding="utf-8") as file:
-            json.dump(data, file, indent=4, ensure_ascii=False)
+            json.dump(data, file, **dump_kwargs)
         temporary.replace(path)
 
     def _forget_cell(self, pos: tuple[int, int]) -> None:

@@ -1,5 +1,7 @@
 from urllib.parse import quote
 
+from dash import Patch, no_update
+
 FLOOR = "#f3efe4"
 OBSTACLE = "#2a2a2a"
 INPUT_CELL = "#d7f0e2"
@@ -12,8 +14,8 @@ STORAGE_TEXT = "#243028"
 FILL_GREEN = (46, 160, 67)
 FILL_YELLOW = (230, 184, 32)
 FILL_RED = (214, 69, 61)
-SELECTED_RING = "#111111"
 SELECTED_HALO = "#f5c400"
+GOAL_FILL = "rgba(245, 196, 0, 0.22)"
 
 _ICON_CACHE: dict[tuple, str] = {}
 
@@ -35,8 +37,8 @@ def _svg_uri(svg: str) -> str:
     return "data:image/svg+xml;charset=utf-8," + quote(svg)
 
 
-def _robot_icon(color: str, carrying: bool, selected: bool) -> str:
-    key = ("robot", color, carrying, selected)
+def _robot_icon(color: str, carrying: bool) -> str:
+    key = ("robot", color, carrying)
     cached = _ICON_CACHE.get(key)
     if cached is not None:
         return cached
@@ -46,17 +48,8 @@ def _robot_icon(color: str, carrying: bool, selected: bool) -> str:
             '<rect x="11" y="3" width="10" height="7" rx="1" '
             'fill="#c4a574" stroke="#5c4630" stroke-width="1"/>'
         )
-    ring = ""
-    if selected:
-        ring = (
-            f'<circle cx="16" cy="17" r="14.2" fill="none" '
-            f'stroke="{SELECTED_HALO}" stroke-width="3.2"/>'
-            f'<circle cx="16" cy="17" r="14.2" fill="none" '
-            f'stroke="{SELECTED_RING}" stroke-width="1.4"/>'
-        )
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-        f"{ring}"
         f"{crate}"
         f'<rect x="7" y="10" width="18" height="12" rx="3" fill="{color}" '
         'stroke="#1c1f24" stroke-width="1.2"/>'
@@ -225,10 +218,57 @@ def _storage_overlay(layout: dict, state: dict) -> dict:
     )
 
 
+def _circle(
+    x: float,
+    y: float,
+    radius: float,
+    color: str,
+    width: float,
+    fill: str = "rgba(0,0,0,0)",
+) -> dict:
+    return {
+        "type": "circle",
+        "xref": "x",
+        "yref": "y",
+        "x0": x - radius,
+        "x1": x + radius,
+        "y0": y - radius,
+        "y1": y + radius,
+        "line": {"color": color, "width": width},
+        "fillcolor": fill,
+        "layer": "above",
+    }
+
+
+def _cell(pos) -> tuple[float, float] | None:
+    if pos is None:
+        return None
+    return float(pos[0]), float(pos[1])
+
+
+def _pos_key(pos) -> list[float] | None:
+    cell = _cell(pos)
+    if cell is None:
+        return None
+    return [cell[0], cell[1]]
+
+
+def visible_robots(state: dict) -> list[dict]:
+    """Robots that can be drawn, ordered by id so image slots stay stable."""
+    robots = [robot for robot in state["robots"] if robot["display_pos"] is not None]
+    robots.sort(key=lambda robot: robot["id"])
+    return robots
+
+
+def robot_image_offset(layout: dict) -> int:
+    """Index of the first robot icon in the figure image list."""
+    return 1 + len(layout["input_depots"]) + len(layout["output_depots"])
+
+
 def moving_parts(
     layout: dict, state: dict, selected_id: int | None = None
 ) -> tuple[dict, list[dict], list[dict]]:
-    """Robot markers, icons, and the selection or target outlines."""
+    """Robot markers, icons, and the selection, goal, or target outlines."""
     images = [_storage_overlay(layout, state)]
     images.extend(
         _image(_depot_icon("input"), x, y, 0.78)
@@ -239,7 +279,7 @@ def moving_parts(
         for x, y in (tuple(pos) for pos in layout["output_depots"])
     )
     shapes = []
-    robots = [robot for robot in state["robots"] if robot["display_pos"] is not None]
+    robots = visible_robots(state)
     scatter = {
         "type": "scatter",
         "x": [robot["display_pos"][0] for robot in robots],
@@ -254,48 +294,25 @@ def moving_parts(
     for robot in robots:
         x, y = robot["display_pos"]
         color = ROBOT_COLORS[robot["id"] % len(ROBOT_COLORS)]
-        selected = robot["id"] == selected_id
         images.append(
             _image(
-                _robot_icon(color, bool(robot["container"]), selected),
+                _robot_icon(color, bool(robot["container"])),
                 x,
                 y,
                 0.96,
             )
         )
-        if selected:
-            shapes.append(
-                {
-                    "type": "rect",
-                    "xref": "x",
-                    "yref": "y",
-                    "x0": x - 0.55,
-                    "x1": x + 0.55,
-                    "y0": y - 0.55,
-                    "y1": y + 0.55,
-                    "line": {"color": SELECTED_HALO, "width": 4},
-                    "fillcolor": "rgba(0,0,0,0)",
-                    "layer": "above",
-                }
-            )
-    for robot in robots:
-        target = robot.get("manual_target")
-        if not target:
+        if robot["id"] != selected_id:
             continue
-        shapes.append(
-            {
-                "type": "circle",
-                "xref": "x",
-                "yref": "y",
-                "x0": target[0] - 0.38,
-                "x1": target[0] + 0.38,
-                "y0": target[1] - 0.38,
-                "y1": target[1] + 0.38,
-                "line": {"color": "#b42318", "width": 2},
-                "fillcolor": "rgba(0,0,0,0)",
-                "layer": "above",
-            }
-        )
+        shapes.append(_circle(x, y, 0.58, SELECTED_HALO, 3.4))
+        goal = _cell(robot.get("destination"))
+        if goal is not None:
+            shapes.append(_circle(goal[0], goal[1], 0.42, SELECTED_HALO, 3, GOAL_FILL))
+    for robot in robots:
+        target = _cell(robot.get("manual_target"))
+        if target is None:
+            continue
+        shapes.append(_circle(target[0], target[1], 0.38, "#b42318", 2))
     return scatter, images, shapes
 
 
@@ -394,3 +411,62 @@ def _discrete_scale(colors: list[str]) -> list[list]:
 def _robot_label(robot: dict) -> str:
     container = robot["container"]["label"] if robot["container"] else "empty"
     return f"Robot {robot['id']} · {robot['status']} · {container}"
+
+
+def view_signature(state: dict, selected_id: int | None, labels: list) -> dict:
+    robots = []
+    for robot in visible_robots(state):
+        pos = robot["display_pos"]
+        robots.append(
+            [
+                robot["id"],
+                None if pos is None else [round(pos[0], 4), round(pos[1], 4)],
+                robot["container"] is not None,
+                robot.get("manual_target"),
+                _pos_key(robot.get("destination")),
+            ]
+        )
+    return {"robots": robots, "labels": labels, "selected": selected_id}
+
+
+def _robot_layout(signature: dict | None) -> tuple:
+    """Robot identities and icons, ignoring interpolated positions."""
+    if not signature:
+        return (), None
+    robots = tuple(
+        (robot[0], robot[2], robot[3]) for robot in signature.get("robots", [])
+    )
+    return robots, signature.get("selected")
+
+
+def figure_update(layout, state, selected_id, previous):
+    """Full figure on the first draw, then only the parts that moved."""
+    labels = storage_labels(layout, state)
+    signature = view_signature(state, selected_id, labels)
+    if previous == signature:
+        return no_update, no_update
+    if previous is None:
+        return build_figure(layout, state, selected_id), signature
+    scatter, images, shapes = moving_parts(layout, state, selected_id)
+    patched = Patch()
+    labels_changed = previous.get("labels") != labels
+    robots_changed = _robot_layout(previous) != _robot_layout(signature)
+    if robots_changed:
+        patched["data"][1] = scatter
+        patched["layout"]["images"] = images
+        patched["layout"]["shapes"] = shapes
+        return patched, signature
+
+    patched["data"][1]["x"] = scatter["x"]
+    patched["data"][1]["y"] = scatter["y"]
+    patched["data"][1]["text"] = scatter["text"]
+    patched["data"][1]["customdata"] = scatter["customdata"]
+    patched["layout"]["shapes"] = shapes
+    offset = robot_image_offset(layout)
+    for index, robot in enumerate(visible_robots(state)):
+        x, y = robot["display_pos"]
+        patched["layout"]["images"][offset + index]["x"] = x
+        patched["layout"]["images"][offset + index]["y"] = y
+    if labels_changed:
+        patched["layout"]["images"][0] = images[0]
+    return patched, signature

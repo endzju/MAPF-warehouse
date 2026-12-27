@@ -32,12 +32,16 @@ class SimulationManager:
         self._reset(seed)
 
     def _reset(self, seed: int | None) -> None:
+        warehouse = getattr(self, "_warehouse", None)
+        if warehouse is not None:
+            warehouse.flush_map()
         self._seed = seed
         self._rng = random.Random(seed)
         self._tick = 0
         self._status = SimulationStatus.STOPPED
         self._warehouse = Warehouse()
         self._warehouse.load_map(config_manager.warehouse_path)
+        self._warehouse.set_defer_persist(True)
         self._robot_manager = RobotManager(
             self._warehouse, self._decision_manager, rng=self._rng
         )
@@ -145,6 +149,7 @@ class SimulationManager:
                 ):
                     self._order_manager.queue_order(incoming_order, self._tick)
             self._order_manager.execute_tick(self._tick)
+            self._warehouse.flush_map()
             self._tick += 1
             self._finish_stop_if_idle()
 
