@@ -473,7 +473,7 @@ def train(
                 break
             if verbose > 0:
                 print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")
-                print(f", episode time: {time.time() - tic:.2f}s-", end="\r")
+                print(f", episode time: {time.time() - tic:.2f}s-", end="\n")
             tic = time.time()
             agent_brain.update_epsilon()
 
@@ -483,12 +483,6 @@ def train(
             completed_episodes = episode + 1
             if on_episode is not None:
                 on_episode(completed_episodes, num_episodes)
-            break
-        if verbose > 0:
-            print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")
-            print(f", episode time: {time.time() - tic:.2f}s-", end="\n")
-        tic = time.time()
-        agent_brain.update_epsilon()
         print()
 
         if best_model is None and completed_episodes:
