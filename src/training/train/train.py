@@ -38,9 +38,7 @@ def _agent_positions(env: MultiRobotGridEnv) -> dict[int, tuple[int, int]]:
 
 def _agent_goals(env: MultiRobotGridEnv) -> dict[int, tuple[int, int]]:
     return {
-        agent.id: agent.goal_pos
-        for agent in env.agents
-        if agent.goal_pos is not None
+        agent.id: agent.goal_pos for agent in env.agents if agent.goal_pos is not None
     }
 
 
@@ -464,7 +462,7 @@ def train(
             break
         if verbose > 0:
             print(f", optimize: {time.time() - optimize_tic:.2f}s", end="")
-            print(f", episode time: {time.time() - tic:.2f}s-", end="\r")
+            print(f", episode time: {time.time() - tic:.2f}s-", end="\n")
         tic = time.time()
         agent_brain.update_epsilon()
 

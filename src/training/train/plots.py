@@ -230,11 +230,9 @@ def plot_delivery_throughput(
 
         cur_color = plot_colors[i % len(plot_colors)]
         cur_linestyle = plot_lines[(i // len(plot_colors)) % len(plot_lines)]
-        cur_marker = (
-            plot_markers[
-                (i // (len(plot_colors) * len(plot_lines))) % len(plot_markers)
-            ],
-        )
+        cur_marker = plot_markers[
+            (i // (len(plot_colors) * len(plot_lines))) % len(plot_markers)
+        ]
 
         plt.plot(
             x,
