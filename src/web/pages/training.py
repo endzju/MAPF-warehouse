@@ -149,6 +149,11 @@ def layout(**_query):
                                         id="train-run-message",
                                         className="note",
                                     ),
+                                    html.P(
+                                        run.get("memory_warning") or "",
+                                        id="train-memory-warning",
+                                        className="note training-memory-warning",
+                                    ),
                                     html.Div(
                                         className="training-queue-tools",
                                         children=[
@@ -912,6 +917,7 @@ def _run_view():
         progress_label,
         {"width": f"{progress_value}%"},
         run["message"],
+        run.get("memory_warning") or "",
         False,
         _queue_view(jobs),
         not any(job["status"] == STOPPED for job in jobs),
@@ -923,6 +929,7 @@ def _run_view():
     Output("train-progress-text", "children"),
     Output("train-progress-fill", "style"),
     Output("train-run-message", "children"),
+    Output("train-memory-warning", "children"),
     Output("train-start", "disabled"),
     Output("train-queue", "children"),
     Output("train-clear-stopped", "disabled"),

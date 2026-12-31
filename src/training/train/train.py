@@ -16,7 +16,10 @@ from training.neural_networks.architectures.cnn import CNN
 from training.neural_networks.architectures.gat import GAT
 from training.neural_networks.architectures.mlp import MLP
 from training.neural_networks.model_config import ModelConfig
-from training.train.device_memory import release_cuda_memory
+from training.train.device_memory import (
+    release_cuda_memory,
+    training_memory_warning_for_config,
+)
 from training.train.plots import plot_avg_delivery_times
 from training.train.replay_buffers import (
     EfficientReplayBuffer,
@@ -263,6 +266,7 @@ def train(
     nn_path = Path(__file__).parent.parent / "neural_networks"
     plot_path = nn_path / "plots" / model_config.get_model_dir_name()
     plot_path.mkdir(exist_ok=True, parents=True)
+    print(training_memory_warning_for_config(model_config))
 
     model = None
     policy_net = None

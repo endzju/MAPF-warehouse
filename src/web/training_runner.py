@@ -31,6 +31,7 @@ _processes: dict[int, mp.Process] = {}
 _next_id = 1
 _max_concurrent = 1
 _message = ""
+_memory_warning = ""
 _train_fn = None
 
 
@@ -91,10 +92,10 @@ def set_max_concurrent(value) -> int:
 
 def start_training(request: dict, train_fn=None) -> dict:
     """Adds a training request to the queue and starts jobs up to the limit."""
-    global _next_id, _train_fn, _message
-    from training.train.device_memory import ensure_training_memory_fits
+    global _next_id, _train_fn, _message, _memory_warning
+    from training.train.device_memory import training_memory_warning_for_request
 
-    ensure_training_memory_fits(request)
+    warning = training_memory_warning_for_request(request)
     with _lock:
         if train_fn is not None:
             _train_fn = train_fn
@@ -111,6 +112,7 @@ def start_training(request: dict, train_fn=None) -> dict:
         _next_id += 1
         _jobs.append(job)
         _message = "Queued"
+        _memory_warning = warning
         queued = _public_job(job)
     _pump()
     return queued
@@ -170,7 +172,7 @@ def stop_training() -> None:
 
 def reset_training_state() -> None:
     """Clears runner state. Used by tests."""
-    global _jobs, _threads, _processes, _next_id, _max_concurrent, _message, _train_fn
+    global _jobs, _threads, _processes, _next_id, _max_concurrent, _message, _memory_warning, _train_fn
     stop_training()
     threads = []
     processes = []
@@ -188,6 +190,7 @@ def reset_training_state() -> None:
         _next_id = 1
         _max_concurrent = 1
         _message = ""
+        _memory_warning = ""
         _train_fn = None
 
 
@@ -213,6 +216,7 @@ def _snapshot_unlocked() -> dict:
         "completed": completed,
         "total": total,
         "message": _message,
+        "memory_warning": _memory_warning,
         "jobs": jobs,
         "max_concurrent": _max_concurrent,
         "running": running,

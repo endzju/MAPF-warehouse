@@ -253,6 +253,10 @@ body {
     line-height: 1.4;
 }
 
+.training-memory-warning {
+    color: #b45309;
+}
+
 .toggle-row {
     display: flex;
     align-items: center;

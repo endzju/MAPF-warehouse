@@ -1,10 +1,10 @@
-import pytest
-
 from training.train.device_memory import (
-    ensure_training_memory_fits,
+    efficient_replay_buffer_bytes,
+    estimate_training_memory,
     gat_batch_vram_bytes,
     gat_replay_buffer_bytes,
     release_cuda_memory,
+    training_memory_warning,
 )
 from training.train.replay_buffers import GATReplayBuffer
 
@@ -21,6 +21,13 @@ def test_gat_replay_buffer_bytes_grow_with_robots_and_capacity():
     assert large > 20 * 1024**3
 
 
+def test_efficient_replay_buffer_bytes_grow_with_capacity():
+    small = efficient_replay_buffer_bytes(32, (4, 7, 7), 2)
+    large = efficient_replay_buffer_bytes(500_000, (4, 7, 7), 2)
+    assert small > 0
+    assert large > small * 1000
+
+
 def test_default_gat_batch_needs_more_vram_than_a_laptop_gpu():
     needed = gat_batch_vram_bytes(16384, 60, (4, 7, 7))
     safe = gat_batch_vram_bytes(256, 60, (4, 7, 7))
@@ -28,38 +35,35 @@ def test_default_gat_batch_needs_more_vram_than_a_laptop_gpu():
     assert safe < needed
 
 
-def test_ensure_training_memory_fits_rejects_default_gat_settings():
-    with pytest.raises(ValueError, match="GAT"):
-        ensure_training_memory_fits(
-            {
-                "model_kind": "gnn",
-                "max_robots": 60,
-                "buffer_length": 500_000,
-                "batch_size": 16384,
-                "hidden_layers": {
-                    "cnn_layers": [(3, 16, 1)],
-                    "num_heads": 4,
-                },
-            }
-        )
-
-
-def test_ensure_training_memory_fits_allows_mlp_defaults():
-    ensure_training_memory_fits(
-        {
-            "model_kind": "mlp",
-            "max_robots": 60,
-            "buffer_length": 500_000,
-            "batch_size": 16384,
-        }
+def test_training_memory_warning_reports_ram_and_vram_without_blocking():
+    ram_bytes, vram_bytes = estimate_training_memory(
+        model_kind="gnn",
+        num_agents=60,
+        buffer_length=128_000,
+        batch_size=1024,
+        view_size=9,
+        hidden_layers={"cnn_layers": [(3, 16, 1)], "num_heads": 4},
     )
+    warning = training_memory_warning(
+        model_kind="gnn",
+        num_agents=60,
+        buffer_length=128_000,
+        batch_size=1024,
+        view_size=9,
+        hidden_layers={"cnn_layers": [(3, 16, 1)], "num_heads": 4},
+    )
+    assert ram_bytes > 0
+    assert vram_bytes > 0
+    assert warning.startswith("Warning:")
+    assert "RAM" in warning
+    assert "VRAM" in warning
 
 
-def test_gat_replay_buffer_rejects_a_huge_allocation():
-    with pytest.raises(ValueError, match="GAT replay buffer"):
-        GATReplayBuffer(
-            capacity=500_000,
-            num_agents=60,
-            view_shape=(4, 7, 7),
-            additional_input_shape=(2,),
-        )
+def test_gat_replay_buffer_can_be_created_without_a_ram_cap():
+    memory = GATReplayBuffer(
+        capacity=32,
+        num_agents=2,
+        view_shape=(4, 7, 7),
+        additional_input_shape=(2,),
+    )
+    assert memory.capacity == 32

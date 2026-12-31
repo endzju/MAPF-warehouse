@@ -197,18 +197,29 @@ def test_stop_job_cancels_only_that_network():
     assert snapshot()["running"] == 0
 
 
-def test_start_training_rejects_gat_defaults_that_do_not_fit_in_memory():
+def test_start_training_allows_large_gat_buffer():
     architecture = add_block(empty_architecture(), "gnn")
-    with pytest.raises(ValueError, match="GAT"):
-        start_training(
-            _request(
-                architecture=architecture,
-                max_robots=60,
-                buffer_length=500000,
-                batch_size=16384,
-            )
-        )
-    assert snapshot()["jobs"] == []
+
+    def fake_train(request, job_id):
+        from web.training_runner import _set_progress
+
+        _set_progress(job_id, request["num_episodes"], request["num_episodes"])
+
+    job = start_training(
+        _request(
+            architecture=architecture,
+            max_robots=60,
+            buffer_length=128000,
+            batch_size=16384,
+        ),
+        train_fn=fake_train,
+    )
+    assert job["status"] in {QUEUED, RUNNING, FINISHED}
+    warning = snapshot()["memory_warning"]
+    assert warning.startswith("Warning:")
+    assert "RAM" in warning
+    assert "VRAM" in warning
+    _wait_until(lambda: snapshot()["jobs"][0]["status"] == FINISHED)
 
 
 def test_clear_stopped_and_finished_remove_only_those_jobs():
