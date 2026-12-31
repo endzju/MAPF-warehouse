@@ -244,7 +244,7 @@ def train(
     target_update_interval: int,
     gamma: float,
     # Other params:
-    verbose: int = 1,
+    verbose: int = 2,
     plot: bool = True,
     lr=1e-4,
     should_stop: Callable[[], bool] | None = None,
